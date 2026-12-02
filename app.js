@@ -71,7 +71,8 @@ const OFFICIAL_DEFAULT_CHANNELS = [
     name: "کانال رسمی اَوِکس‌راد (تلگرام)",
     platform: "telegram",
     target: "@avexrad_channel",
-    token: "9026405874:AAGtlrjjTfg7BY2bDWag9QR_jF9dRWgQGS4",
+    token: "",
+    isBackendManaged: true,
     botUsername: "@avexrad_channel_bot",
     link: "https://t.me/avexrad_channel",
     membersCount: null,
@@ -86,7 +87,8 @@ const OFFICIAL_DEFAULT_CHANNELS = [
     name: "کانال رسمی اَوِکس‌راد (بله)",
     platform: "bale",
     target: "@avexrad_channel",
-    token: "1444200829:k2lPWCiyhy3FVQ8NTtIfj95nsCBvi5_cPkQ",
+    token: "",
+    isBackendManaged: true,
     botUsername: "@avexrad_channel_bot",
     link: "https://ble.ir/avexrad_channel",
     membersCount: null,
@@ -101,7 +103,8 @@ const OFFICIAL_DEFAULT_CHANNELS = [
     name: "کانال رسمی اَوِکس‌راد (ایتا)",
     platform: "eitaa",
     target: "123075415",
-    token: "bot492011:6f1f3078-ce0f-4524-a418-e142bab4b322",
+    token: "",
+    isBackendManaged: true,
     botUsername: "avexrad_channel",
     link: "https://eitaa.com/avexrad_channel",
     membersCount: null,
@@ -123,8 +126,16 @@ function loadUserChannelsAndSetup(user) {
   AppState.channels = filterCleanChannels(loaded, isSuper);
 
   if (isSuper) {
-    const existingIds = new Set(AppState.channels.map(c => c.id));
     let modified = false;
+    // پاکسازی هرگونه توکن قدیمی ذخیره‌شده در حافظه مرورگر برای کانال‌های رسمی
+    AppState.channels.forEach(ch => {
+      if (ch && (ch.isOfficial || String(ch.id || "").startsWith("avexrad-official-")) && ch.token) {
+        ch.token = "";
+        ch.isBackendManaged = true;
+        modified = true;
+      }
+    });
+    const existingIds = new Set(AppState.channels.map(c => c.id));
     OFFICIAL_DEFAULT_CHANNELS.forEach(defCh => {
       if (!existingIds.has(defCh.id)) {
         AppState.channels.push({ ...defCh });
@@ -1645,7 +1656,7 @@ async function publishMultiChannelZeroStorage() {
       const fullCaption = caption + (ch.signature ? (caption ? nl2 : "") + ch.signature : "");
 
       try {
-        if (ch.platform === "telegram") {
+        if (ch.platform === "telegram" && rawToken) {
           if (mediaType === "text" || !file) {
             const res = await fetch("https://api.telegram.org/bot" + rawToken + "/sendMessage", {
               method: "POST",
@@ -1668,12 +1679,13 @@ async function publishMultiChannelZeroStorage() {
             if (d.ok) successCount++; else errors.push(`${ch.name}: ${d.description}`);
           }
         } else {
-          // بله و ایتا از طریق رله لحظه‌ای بدون ذخیره در سرور
+          // بله، ایتا، روبیکا و کانال‌های رسمی مدیریت‌شده در سرور از طریق رله امن GAS
           if (mediaType !== "text" && file && !base64Cache) {
             base64Cache = await readFileAsBase64(file);
           }
           const relayRes = await callGasApi("channel/relay_publish", {
             platform: ch.platform,
+            channel_id: ch.id,
             token: rawToken,
             target: ch.target,
             caption: fullCaption,
@@ -2049,23 +2061,23 @@ function approveOrder(orderId) {
 
   const contactMatch = String(ord.contact || "").match(/chat_id:\s*(-?\d+)/);
   const extractedChatId = ord.chat_id || ord.telegramChatId || (contactMatch && contactMatch[1]) || null;
+  let approvalNotificationMsg = "";
   if (extractedChatId) {
-    const msg = `🎉 سفارش شما (${orderId}) تایید و حساب کاربری شما فعال گردید!\n\n` +
+    approvalNotificationMsg = `🎉 سفارش شما (${orderId}) تایید و حساب کاربری شما فعال گردید!\n\n` +
       `🌐 لینک ورود به پنل:\nhttps://script.google.com/macros/s/AKfycbxTR0taCH_QU_4gWHrXFW2BuPELd8FqbB68cDxgjGcW7Y7rDAoO289Zdz7Pl3xkU4qr/exec\n\n` +
       `👤 نام کاربری: ${username}\n` +
       `🔑 رمز عبور: ${password}\n` +
       `✨ سطح پلن: ${planId.toUpperCase()}\n\n` +
       `💬 پشتیبانی: @AvexRad`;
-    
-    fetch("https://api.telegram.org/bot9035086136:AAGSdPzXE9jzRFgsZvwz4gAhPch-QE_7Xxg/sendMessage", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: extractedChatId, text: msg })
-    }).catch(e => console.warn("Telegram notification error:", e));
   }
 
   callGasApi("clients/save", newClient);
-  callGasApi("orders/approve", { orderId: orderId, client: newClient });
+  callGasApi("orders/approve", {
+    orderId: orderId,
+    client: newClient,
+    customer_chat_id: extractedChatId || "",
+    notification_text: approvalNotificationMsg
+  });
 
   renderOrdersTable();
   renderClientsTable();
@@ -2752,13 +2764,15 @@ async function fetchRealChannelMemberCounts(notify = false) {
   const resultsSummary = [];
   for (const ch of (AppState.channels || [])) {
     const rawToken = (ch.token || "").startsWith("ENC::") ? ch.token.replace("ENC::", "") : (ch.token || "");
-    if (!rawToken || !ch.target) continue;
+    const isManaged = !!(ch.isOfficial || ch.isBackendManaged || String(ch.id || "").startsWith("avexrad-official-"));
+    if ((!rawToken && !isManaged) || !ch.target) continue;
 
     if (ch.platform === "telegram") {
       if (notify) showProgress(`⏳ در حال دریافت تعداد اعضای زنده از تلگرام (${ch.target})...`);
       try {
-        const res = await fetch(`https://api.telegram.org/bot${rawToken}/getChatMemberCount?chat_id=${encodeURIComponent(ch.target)}`);
-        const data = await res.json();
+        const data = rawToken
+          ? await (await fetch(`https://api.telegram.org/bot${rawToken}/getChatMemberCount?chat_id=${encodeURIComponent(ch.target)}`)).json()
+          : await callGasApi("channel/get_member_count", { platform: "telegram", channel_id: ch.id, token: "", target: ch.target });
         if (data && data.ok && typeof data.result === "number") {
           ch.membersCount = data.result;
           ch._realStatsFetched = true;
@@ -2776,7 +2790,7 @@ async function fetchRealChannelMemberCounts(notify = false) {
     } else if (ch.platform === "bale") {
       if (notify) showProgress(`⏳ در حال دریافت تعداد اعضای زنده از بله (${ch.target})...`);
       try {
-        const data = await callGasApi("channel/get_member_count", { platform: "bale", token: rawToken, target: ch.target });
+        const data = await callGasApi("channel/get_member_count", { platform: "bale", channel_id: ch.id, token: rawToken, target: ch.target });
         if (data && data.ok && typeof data.result === "number") {
           ch.membersCount = data.result;
           ch._realStatsFetched = true;
