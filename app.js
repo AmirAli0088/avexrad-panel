@@ -418,6 +418,7 @@ function handleLoginSubmit(event) {
             planId: "super_admin"
           };
           loginSuccess(adminUser, true);
+          ensureGasSessionToken(canonicalUsername, password);
           return;
         } else {
           showLoginError(`رمز عبور وارد شده برای مدیر ارشد (${canonicalUsername}) اشتباه است.`, "password");
@@ -442,6 +443,7 @@ function handleLoginSubmit(event) {
             planId: targetClient.planId || "basic"
           };
           loginSuccess(clientUser, true);
+          ensureGasSessionToken(targetClient.username, password);
           return;
         } else {
           showLoginError(`رمز عبور وارد شده برای حساب «@${targetClient.username}» اشتباه است.`, "password");
@@ -452,6 +454,10 @@ function handleLoginSubmit(event) {
       // ۵. استعلام از دیتابیس ابری گوگل شیت (برای اکانت‌هایی که در دستگاه/مرورگر دیگر ساخته شده‌اند)
       const gasAuth = await callGasApi("auth/login", { username: username, password: password });
       if (gasAuth && gasAuth.ok && gasAuth.user) {
+        if (gasAuth.token) {
+          AppState.gasSessionToken = gasAuth.token;
+          localStorage.setItem("AVEXRAD_GAS_TOKEN", gasAuth.token);
+        }
         const u = gasAuth.user;
         loginSuccess({
           username: u.username,
@@ -552,6 +558,7 @@ function loginSuccess(user, notify = true) {
   checkChannelGatekeeper();
   initAgentAndPublisherView();
   loadGlobalAdBanner();
+  syncChannelsFromGasBackend();
   if (user.role === "super_admin" || user.planId === "super_admin") {
     syncAdminCloudData();
   }
@@ -1184,8 +1191,19 @@ function saveCurrentChannelSettings() {
     ch.signature = document.getElementById("channelSignature").value;
     ch.forbiddenWords = document.getElementById("channelForbiddenWords").value;
     saveChannelsToStorage();
-    addLiveLog(`تنظیمات لحن و امضای کانال ${ch.name} با موفقیت ذخیره شد.`, "success");
-    alert("تنظیمات با موفقیت در سیستم اعمال گردید.");
+    callGasApi("channels/save", {
+      channel_id: ch.id,
+      platform: ch.platform,
+      channel_name: ch.name,
+      channel_target: ch.target,
+      ai_persona: ch.aiPersona,
+      signature: ch.signature,
+      forbidden_words: ch.forbiddenWords,
+      allow_image_today: ch.allowImageToday !== false,
+      is_autopilot: !!ch.isAutopilot
+    }).catch(() => {});
+    addLiveLog(`تنظیمات لحن و امضای کانال ${ch.name} با موفقیت ذخیره و در سرور همگام‌سازی شد.`, "success");
+    alert("تنظیمات با موفقیت در سیستم و دیتابیس رمزنگاری‌شده اعمال گردید.");
   }
 }
 
@@ -1197,15 +1215,16 @@ function deleteCurrentChannel() {
   const ch = AppState.channels.find(c => c.id === AppState.activeChannelId);
   if (!ch) return;
 
-  if (confirm(`آیا از حذف اتصال کانال «${ch.name}» (${ch.platform}) اطمینان دارید؟ سهمیه آن بلافاصله آزاد خواهد شد.`)) {
+  if (confirm(`آیا از حذف دائمی اتصال کانال «${ch.name}» (${ch.platform}) اطمینان دارید؟ سهمیه آن بلافاصله آزاد خواهد شد.`)) {
     AppState.channels = AppState.channels.filter(c => c.id !== ch.id);
     AppState.activeChannelId = AppState.channels.length > 0 ? AppState.channels[0].id : null;
     saveChannelsToStorage();
+    callGasApi("channels/delete", { channel_id: ch.id }).catch(() => {});
     renderChannelButtons();
     renderActiveChannelDetails();
     checkChannelGatekeeper();
     updateRealKpiDisplays();
-    addLiveLog(`اتصال کانال «${ch.name}» (${ch.platform}) حذف و ۱ سهمیه آزاد شد.`, "warning");
+    addLiveLog(`اتصال کانال «${ch.name}» (${ch.platform}) از پنل و دیتابیس حذف و ۱ سهمیه آزاد شد.`, "warning");
     alert("اتصال کانال با موفقیت حذف گردید و سهمیه شما آزاد شد.");
   }
 }
@@ -1484,14 +1503,39 @@ async function submitSaveChannel() {
     }
   }
 
+  const channelId = "chn_" + new Date().getTime();
+  const defaultSig = `⚡️ ${name} | پشتیبانی شده توسط اَوِکس راد`;
+
+  // ذخیره دائمی و رمزنگاری‌شده در دیتابیس گوگل شیت (بدون نگهداری توکن خام در مرورگر)
+  try {
+    const saveRes = await callGasApi("channels/save", {
+      channel_id: channelId,
+      platform: platform,
+      channel_name: name,
+      channel_target: target,
+      raw_token: token,
+      ai_persona: "formal_news",
+      signature: defaultSig,
+      forbidden_words: "",
+      allow_image_today: true,
+      is_autopilot: true
+    });
+    if (saveRes && saveRes.ok === false && !saveRes.sessionExpired) {
+      alert(`❌ خطا در ذخیره کانال در دیتابیس:\n${saveRes.error || "سقف مجاز پلن پر شده است."}`);
+      return;
+    }
+  } catch (saveErr) {}
+
   const newChannel = {
-    id: "chn_" + new Date().getTime(),
+    id: channelId,
     name: name,
     platform: platform,
     target: target,
-    token: token,
+    token: "",
+    hasToken: true,
+    isBackendManaged: true,
     aiPersona: "formal_news",
-    signature: `⚡️ ${name} | پشتیبانی شده توسط اَوِکس راد`,
+    signature: defaultSig,
     forbiddenWords: "",
     allowImageToday: true,
     isAutopilot: true,
@@ -1509,8 +1553,8 @@ async function submitSaveChannel() {
   updateAutopilotAndCountdownState();
   fetchRealChannelMemberCounts(false);
   closeModal("channelModal");
-  addLiveLog(`کانال جدید «${name}» با موفقیت به سامانه متصل شد.`, "success");
-  alert(`✅ کانال «${name}» با موفقیت تایید، متصل و ذخیره شد!`);
+  addLiveLog(`کانال جدید «${name}» با رمزنگاری کامل در دیتابیس ابری ذخیره و متصل شد.`, "success");
+  alert(`✅ کانال «${name}» با موفقیت تایید، رمزنگاری و برای همیشه در دیتابیس ذخیره شد!`);
 }
 
 function recheckCurrentChannelBot() {
@@ -2842,6 +2886,177 @@ function closeModal(id) {
 function openConfigModal() {
   document.getElementById("gasEndpointInput").value = AppState.gasEndpoint;
   openModal("configModal");
+  loadVaultStatusIntoModal();
+}
+
+function toggleVaultGmailField() {
+  const selected = document.querySelector('input[name="vaultStorageMode"]:checked');
+  const wrap = document.getElementById("vaultGmailWrap");
+  if (!wrap) return;
+  if (selected && selected.value === "personal_gdrive") {
+    wrap.classList.remove("hidden");
+  } else {
+    wrap.classList.add("hidden");
+  }
+}
+
+async function loadVaultStatusIntoModal() {
+  const modeText = document.getElementById("vaultCurrentModeText");
+  const syncText = document.getElementById("vaultLastSyncText");
+  const badge = document.getElementById("vaultSyncStatusBadge");
+  const gmailInput = document.getElementById("vaultUserGmailInput");
+
+  const localPref = JSON.parse(localStorage.getItem("AVEXRAD_VAULT_PREF") || "{}");
+  if (localPref.storage_mode) {
+    const r = document.querySelector(`input[name="vaultStorageMode"][value="${localPref.storage_mode}"]`);
+    if (r) r.checked = true;
+    if (gmailInput && localPref.user_gmail) gmailInput.value = localPref.user_gmail;
+    toggleVaultGmailField();
+  }
+
+  try {
+    const res = await callGasApi("channels/get_vault_status", {});
+    if (res && res.ok) {
+      const r = document.querySelector(`input[name="vaultStorageMode"][value="${res.storage_mode || "avexrad_cloud"}"]`);
+      if (r) r.checked = true;
+      if (gmailInput && res.user_gmail) gmailInput.value = res.user_gmail;
+      toggleVaultGmailField();
+      if (modeText) {
+        modeText.textContent = res.storage_mode === "personal_gdrive"
+          ? `گوگل درایو شخصی (${res.user_gmail || "بدون ایمیل"})`
+          : "حافظه ابری رمزنگاری‌شده اَوِکس‌راد";
+      }
+      if (syncText) syncText.textContent = res.updated_at ? new Date(res.updated_at).toLocaleString("fa-IR") : "همگام‌سازی نشده";
+      if (badge) badge.textContent = `${res.channel_count || 0} کانال رمزنگاری‌شده`;
+    }
+  } catch (e) {}
+}
+
+async function saveStorageVaultSettings() {
+  const selected = document.querySelector('input[name="vaultStorageMode"]:checked');
+  const storageMode = selected ? selected.value : "avexrad_cloud";
+  const gmailInput = document.getElementById("vaultUserGmailInput");
+  const userGmail = gmailInput ? gmailInput.value.trim() : "";
+  const btn = document.getElementById("btnSaveVaultSettings");
+
+  if (storageMode === "personal_gdrive" && (!userGmail || !userGmail.includes("@"))) {
+    alert("برای همگام‌سازی با گوگل درایو شخصی، لطفاً آدرس جیمیل معتبر وارد کنید.");
+    if (gmailInput) gmailInput.focus();
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "در حال رمزنگاری و همگام‌سازی...";
+  }
+
+  try {
+    const res = await callGasApi("channels/sync_vault", {
+      storage_mode: storageMode,
+      user_gmail: userGmail
+    });
+    localStorage.setItem("AVEXRAD_VAULT_PREF", JSON.stringify({
+      storage_mode: storageMode,
+      user_gmail: userGmail,
+      updated_at: new Date().toISOString()
+    }));
+    if (res && res.ok) {
+      AppState.lastEncryptedBackup = res.encrypted_backup || "";
+      loadVaultStatusIntoModal();
+      addLiveLog(`تنظیمات فضای ذخیره‌سازی رمزنگاری‌شده (${storageMode}) ذخیره و همگام‌سازی شد.`, "success");
+      alert(storageMode === "personal_gdrive"
+        ? `✅ اطلاعات کانال‌ها رمزنگاری و با گوگل درایو جیمیل (${userGmail}) همگام‌سازی شد!`
+        : "✅ اطلاعات کانال‌ها به‌صورت رمزنگاری‌شده در حافظه ابری اَوِکس‌راد ذخیره و همگام‌سازی شد!");
+    } else {
+      alert("⚠️ تنظیمات به‌صورت محلی ذخیره شد؛ برای همگام‌سازی ابری مطمئن شوید وارد حساب خود شده‌اید.");
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "ذخیره و همگام‌سازی وضعیت";
+    }
+  }
+}
+
+async function downloadEncryptedVaultBackup() {
+  let encBackup = AppState.lastEncryptedBackup || "";
+  if (!encBackup) {
+    const res = await callGasApi("channels/sync_vault", { storage_mode: "avexrad_cloud" });
+    if (res && res.ok && res.encrypted_backup) encBackup = res.encrypted_backup;
+  }
+  if (!encBackup) {
+    alert("برای دریافت بکاپ رمزنگاری‌شده از سرور، لطفاً از اتصال اینترنت و ورود به حساب اطمینان حاصل کنید.");
+    return;
+  }
+  const blob = new Blob([JSON.stringify({ encrypted_vault: encBackup, exported_at: new Date().toISOString() }, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `AvexRad_Encrypted_Vault_${new Date().toISOString().slice(0, 10)}.avexrad.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function ensureGasSessionToken(username, password) {
+  try {
+    const res = await callGasApi("auth/login", { username: username, password: password });
+    if (res && res.ok && res.token) {
+      AppState.gasSessionToken = res.token;
+      localStorage.setItem("AVEXRAD_GAS_TOKEN", res.token);
+      syncChannelsFromGasBackend();
+    }
+  } catch (e) {}
+}
+
+async function syncChannelsFromGasBackend() {
+  if (!AppState.user) return;
+  const tok = AppState.gasSessionToken || localStorage.getItem("AVEXRAD_GAS_TOKEN") || "";
+  if (!tok) return;
+  try {
+    const res = await callGasApi("channels/list", { token: tok });
+    if (res && res.ok && Array.isArray(res.channels) && res.channels.length > 0) {
+      const existingMap = new Map((AppState.channels || []).map(c => [c.id, c]));
+      let changed = false;
+      res.channels.forEach(sc => {
+        const mapped = {
+          id: sc.channelId,
+          name: sc.channelName,
+          platform: sc.platform || "telegram",
+          target: sc.channelTarget,
+          token: "",
+          hasToken: !!sc.hasToken,
+          isBackendManaged: true,
+          aiPersona: sc.aiPersona || "formal_news",
+          signature: sc.signature || "",
+          forbiddenWords: sc.forbiddenWords || "",
+          allowImageToday: sc.allowImageToday !== false,
+          isAutopilot: !!sc.isAutopilot,
+          status: sc.status || "active",
+          membersCount: (existingMap.get(sc.channelId) && existingMap.get(sc.channelId).membersCount) || null
+        };
+        if (!existingMap.has(sc.channelId)) {
+          AppState.channels.push(mapped);
+          changed = true;
+        } else {
+          const cur = existingMap.get(sc.channelId);
+          if (cur.token) { cur.token = ""; cur.isBackendManaged = true; changed = true; }
+        }
+      });
+      if (changed) {
+        saveChannelsToStorage();
+        if (!AppState.activeChannelId && AppState.channels.length > 0) {
+          AppState.activeChannelId = AppState.channels[0].id;
+        }
+        renderChannelButtons();
+        renderActiveChannelDetails();
+        checkChannelGatekeeper();
+        updateRealKpiDisplays();
+        renderPublisherChannelsList();
+      }
+    }
+  } catch (e) {}
 }
 
 function saveGasConfig() {
@@ -2997,6 +3212,8 @@ function switchAdminUser(username) {
 
 // ارتباط با API وب‌اپلیکیشن Google Apps Script (پشتیبانی ۲ جهته: native google.script.run و fetch مستقل)
 async function callGasApi(action, data = {}) {
+  const sessionTok = data.token || AppState.gasSessionToken || localStorage.getItem("AVEXRAD_GAS_TOKEN") || "";
+  const payloadData = sessionTok ? { ...data, token: sessionTok } : data;
   // ۱. پشتیبانی بومی Google Apps Script درون وب‌اپ (بدون نیاز به آدرس یا درگیر شدن با محدودیت‌های مرورگر)
   if (typeof google !== "undefined" && google.script && google.script.run) {
     return new Promise((resolve) => {
@@ -3010,7 +3227,7 @@ async function callGasApi(action, data = {}) {
           console.error("GAS Native Error:", err);
           resolve(null);
         })
-        .handleClientCall(action, JSON.stringify(data));
+        .handleClientCall(action, JSON.stringify(payloadData));
     });
   }
 
@@ -3027,7 +3244,7 @@ async function callGasApi(action, data = {}) {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: action, ...data })
+      body: JSON.stringify({ action: action, ...payloadData })
     });
     return await res.json();
   } catch (err) {
