@@ -1623,30 +1623,83 @@
   <!-- ۱۰. مودال تنظیمات وب‌اپ گوگل شیت (GAS Config)                               -->
   <!-- ========================================================================= -->
   <div id="configModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="w-full max-w-lg glass-panel rounded-2xl p-6 space-y-4 border border-amber-500/30">
+    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto glass-panel rounded-2xl p-6 space-y-4 border border-amber-500/30">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <h3 class="font-bold text-sm text-amber-300 flex items-center gap-2">
           <i data-lucide="cloud" class="w-4 h-4 text-amber-400"></i>
-          <span>اتصال به سرورلس Google Apps Script & Google Sheets</span>
+          <span>تنظیمات سرورلس و محل ذخیره‌سازی امن (Encrypted Vault)</span>
         </h3>
         <button onclick="closeModal('configModal')" class="text-slate-400 hover:text-white">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <p class="text-xs text-slate-300 leading-relaxed">
-        برای ذخیره داده‌ها به صورت ۱۰۰٪ رایگان و بدون VPS، آدرس Web App تولیدشده از Google Apps Script را در کادر زیر وارد کنید.
-      </p>
+      <!-- بخش انتخاب محل ذخیره‌سازی رمزنگاری‌شده اطلاعات کانال‌ها -->
+      <div class="p-4 rounded-xl bg-slate-900/90 border border-emerald-500/30 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+            <span>محل ذخیره‌سازی دائمی و رمزنگاری‌شده کانال‌ها</span>
+          </h4>
+          <span id="vaultSyncStatusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold">آماده همگام‌سازی</span>
+        </div>
 
-      <div class="space-y-1.5">
-        <label class="text-xs text-slate-400">آدرس Web App Executable URL:</label>
-        <input type="text" id="gasEndpointInput" class="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-cyan-300 ltr focus:outline-none focus:border-cyan-400" placeholder="https://script.google.com/macros/s/.../exec">
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          تمامی توکن‌ها با رمزنگاری <span class="text-emerald-300 font-mono">SHA-256 / ENC</span> ذخیره می‌شوند و هرگز به‌صورت متن ساده در مرورگر نگهداری نمی‌شوند.
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <label class="flex items-start gap-2 p-2.5 rounded-xl border border-white/10 bg-slate-950/70 cursor-pointer hover:border-cyan-400/50">
+            <input type="radio" name="vaultStorageMode" value="avexrad_cloud" checked onchange="toggleVaultGmailField()" class="mt-0.5 accent-cyan-400">
+            <div>
+              <div class="font-bold text-slate-200">حافظه ابری اَوِکس‌راد</div>
+              <div class="text-[10px] text-slate-400">ذخیره رمزنگاری‌شده در سرور ابری اَوِکس‌راد (بدون نیاز به تنظیم اضافی)</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-2 p-2.5 rounded-xl border border-white/10 bg-slate-950/70 cursor-pointer hover:border-emerald-400/50">
+            <input type="radio" name="vaultStorageMode" value="personal_gdrive" onchange="toggleVaultGmailField()" class="mt-0.5 accent-emerald-400">
+            <div>
+              <div class="font-bold text-slate-200">گوگل درایو شخصی (جیمیل)</div>
+              <div class="text-[10px] text-slate-400">همگام‌سازی فایل رمزنگاری‌شده با جیمیل و گوگل درایو شما</div>
+            </div>
+          </label>
+        </div>
+
+        <div id="vaultGmailWrap" class="hidden space-y-1.5">
+          <label class="text-[11px] text-slate-300">آدرس جیمیل برای همگام‌سازی گوگل درایو:</label>
+          <input type="email" id="vaultUserGmailInput" class="w-full bg-slate-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-emerald-300 ltr focus:outline-none focus:border-emerald-400" placeholder="example@gmail.com">
+        </div>
+
+        <div id="vaultSyncMetaBox" class="text-[11px] text-slate-400 bg-slate-950/60 p-2.5 rounded-lg border border-white/5 space-y-1">
+          <div>وضعیت فعلی: <span id="vaultCurrentModeText" class="text-cyan-300 font-semibold">حافظه ابری اَوِکس‌راد</span></div>
+          <div>آخرین همگام‌سازی: <span id="vaultLastSyncText" class="text-slate-300 font-mono">-</span></div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" id="btnSaveVaultSettings" onclick="saveStorageVaultSettings()" class="flex-1 px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 transition">
+            ذخیره و همگام‌سازی وضعیت
+          </button>
+          <button type="button" onclick="downloadEncryptedVaultBackup()" class="px-3 py-2 rounded-xl bg-slate-800 border border-white/10 text-slate-200 font-semibold text-xs hover:bg-slate-700 transition">
+            دانلود بکاپ رمزنگاری‌شده
+          </button>
+        </div>
       </div>
 
-      <div class="flex items-center justify-end gap-2 pt-2">
-        <button onclick="saveGasConfig()" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400 transition">
-          ذخیره و برقراری اتصال
-        </button>
+      <div class="border-t border-white/10 pt-3 space-y-2">
+        <p class="text-xs text-slate-300 leading-relaxed">
+          نشانی وب‌اپ سرورلس Google Apps Script:
+        </p>
+
+        <div class="space-y-1.5">
+          <label class="text-xs text-slate-400">آدرس Web App Executable URL:</label>
+          <input type="text" id="gasEndpointInput" class="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-cyan-300 ltr focus:outline-none focus:border-cyan-400" placeholder="https://script.google.com/macros/s/.../exec">
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button onclick="saveGasConfig()" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400 transition">
+            ذخیره نشانی سرور
+          </button>
+        </div>
       </div>
     </div>
   </div>
