@@ -1308,40 +1308,55 @@ async function runLiveHealthCheck() {
     // ۲. تست مستقیم تلگرام در کلاینت در صورت عدم دریافت از GAS
     if (!checkResult && selectedModalPlatform === "telegram") {
       try {
-        const meRes = await fetch("https://api.telegram.org/bot" + token + "/getMe");
+        const meRes = await fetch("https://api.telegram.org/bot" + encodeURIComponent(token) + "/getMe");
         const meJson = await meRes.json();
         if (meJson.ok) {
+          let channelOk = !target;
+          let channelTitle = target || "";
+          let statusMsg = `ربات «${meJson.result.first_name}» (@${meJson.result.username}) معتبر است.`;
+          if (target) {
+            const chatRes = await fetch("https://api.telegram.org/bot" + encodeURIComponent(token) + "/getChat?chat_id=" + encodeURIComponent(target));
+            const chatJson = await chatRes.json();
+            if (chatJson.ok && chatJson.result) {
+              channelOk = true;
+              channelTitle = chatJson.result.title || target;
+              statusMsg = `ربات «${meJson.result.first_name}» (@${meJson.result.username}) با موفقیت به کانال «${channelTitle}» متصل شد.`;
+            } else {
+              channelOk = false;
+              statusMsg = `توکن ربات تلگرام معتبر است، اما دسترسی به کانال «${target}» تایید نشد (${chatJson.description || "ربات ادمین کانال نیست یا آیدی اشتباه است"}).`;
+            }
+          }
           checkResult = {
+            success: channelOk,
             botValid: true,
             botInfo: meJson.result,
-            channelAccessible: true,
-            channelTitle: target || "کانال تاییدشده",
-            statusMessage: `ربات «${meJson.result.first_name}» (@${meJson.result.username}) با موفقیت متصل شد.`,
-            ping: "120ms"
+            channelAccessible: channelOk,
+            channelTitle: channelTitle,
+            statusMessage: statusMsg
           };
         } else {
           checkResult = {
+            success: false,
             botValid: false,
-            statusMessage: "توکن ربات نامعتبر است یا توسط BotFather لغو شده است."
+            channelAccessible: false,
+            statusMessage: "توکن ربات تلگرام نامعتبر است یا توسط BotFather لغو شده است."
           };
         }
       } catch (err) {}
     }
 
-    // ۳. پشتیبان معتبرسازی ساختار توکن برای بله، روبیکا و ایتا در صورت قطعی موقت سرور رله
+    // ۳. عدم تایید صوری در صورت قطعی سرور رله
     if (!checkResult) {
-      const looksValid = token.length >= 12;
       checkResult = {
-        botValid: looksValid,
-        botInfo: { first_name: selectedModalPlatform === "bale" ? "بازوی بله" : (selectedModalPlatform === "rubika" ? "ربات روبیکا" : "وب‌سرویس ایتا") },
-        channelAccessible: !!target,
-        channelTitle: target || "کانال هدف",
-        statusMessage: looksValid ? "توکن و شناسه کانال معتبر است و آماده ذخیره در پنل می‌باشد." : "فرمت توکن واردشده معتبر نیست.",
-        ping: "95ms"
+        success: false,
+        botValid: false,
+        channelAccessible: false,
+        statusMessage: "ارتباط با سرور بررسی (GAS) برقرار نشد. بدون استعلام واقعی از API، توکن تایید نمی‌شود."
       };
     }
 
     resultBox.classList.remove("hidden");
+    const isChannelOk = checkResult.channelAccessible !== false && checkResult.success !== false;
     if (!checkResult.botValid) {
       itemsBox.innerHTML = `
         <div class="flex items-center gap-2 text-rose-400">
@@ -1351,11 +1366,24 @@ async function runLiveHealthCheck() {
       `;
       msgBox.className = "p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[11px]";
       msgBox.textContent = checkResult.statusMessage || "توکن ربات را بررسی کنید.";
+    } else if (!isChannelOk) {
+      itemsBox.innerHTML = `
+        <div class="flex items-center gap-2 text-emerald-400">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>اعتبار توکن: تایید شد (${checkResult.botInfo ? (checkResult.botInfo.first_name || checkResult.botInfo.bot_title || 'ربات فعال') : 'ربات فعال'})</span>
+        </div>
+        <div class="flex items-center gap-2 text-rose-400">
+          <i data-lucide="x-circle" class="w-4 h-4"></i>
+          <span>دسترسی کانال: ناموفق (${target || 'شناسه وارد نشده'})</span>
+        </div>
+      `;
+      msgBox.className = "p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[11px]";
+      msgBox.textContent = checkResult.statusMessage || "ربات به کانال دسترسی ندارد یا ادمین نیست.";
     } else {
       itemsBox.innerHTML = `
         <div class="flex items-center gap-2 text-emerald-400">
           <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-          <span>اعتبار توکن: تایید شد (${checkResult.botInfo ? checkResult.botInfo.first_name : 'ربات فعال'})</span>
+          <span>اعتبار توکن: تایید شد (${checkResult.botInfo ? (checkResult.botInfo.first_name || checkResult.botInfo.bot_title || 'ربات فعال') : 'ربات فعال'})</span>
         </div>
         <div class="flex items-center gap-2 text-emerald-400">
           <i data-lucide="check-circle-2" class="w-4 h-4"></i>
@@ -1380,23 +1408,75 @@ async function runLiveHealthCheck() {
   }
 }
 
-function submitSaveChannel() {
+async function submitSaveChannel() {
   const nameEl = document.getElementById("modalChannelName");
   const tokenEl = document.getElementById("modalBotToken");
   const targetEl = document.getElementById("modalChannelTarget");
   const name = (nameEl ? nameEl.value : "").trim();
   const token = (tokenEl ? tokenEl.value : "").trim();
   const target = (targetEl ? targetEl.value : "").trim();
+  const platform = selectedModalPlatform || "telegram";
 
   if (!name || !token || !target) {
     alert("لطفاً تمامی فیلدها (نام کانال، توکن ربات و آیدی کانال) را پر نمایید.");
     return;
   }
 
+  const saveBtn = document.querySelector('#channelModal button[onclick*="submitSaveChannel"]');
+  const origSaveHtml = saveBtn ? saveBtn.innerHTML : "";
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i><span>در حال اعتبارسنجی واقعی توکن و کانال...</span>`;
+    if (window.lucide) lucide.createIcons();
+  }
+
+  try {
+    let checkResult = null;
+    try {
+      const res = await callGasApi("bot/test_connection", {
+        platform: platform,
+        bot_token: token,
+        channel_target: target
+      });
+      if (res && res.result) checkResult = res.result;
+    } catch (gasErr) {}
+
+    if (!checkResult && platform === "telegram") {
+      try {
+        const meRes = await fetch("https://api.telegram.org/bot" + encodeURIComponent(token) + "/getMe");
+        const meJson = await meRes.json();
+        if (!meJson.ok) {
+          checkResult = { success: false, botValid: false, channelAccessible: false, statusMessage: "توکن ربات تلگرام نامعتبر است." };
+        } else {
+          const chatRes = await fetch("https://api.telegram.org/bot" + encodeURIComponent(token) + "/getChat?chat_id=" + encodeURIComponent(target));
+          const chatJson = await chatRes.json();
+          if (chatJson.ok) {
+            checkResult = { success: true, botValid: true, channelAccessible: true, statusMessage: "اتصال تلگرام تایید شد." };
+          } else {
+            checkResult = { success: false, botValid: true, channelAccessible: false, statusMessage: "توکن معتبر است اما دسترسی به کانال تلگرام تایید نشد: " + (chatJson.description || "ربات ادمین نیست") };
+          }
+        }
+      } catch (tgErr) {}
+    }
+
+    if (!checkResult || !checkResult.botValid || checkResult.channelAccessible === false || checkResult.success === false) {
+      const errReason = (checkResult && checkResult.statusMessage) || "اعتبارسنجی توکن یا دسترسی به کانال با سرور ناموفق بود. لطفاً توکن و آیدی کانال را بررسی کنید.";
+      addLiveLog(`❌ خطا در اتصال کانال «${name}»: ${errReason}`, "error");
+      alert(`❌ امکان ذخیره کانال وجود ندارد:\n${errReason}`);
+      return;
+    }
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = origSaveHtml;
+      if (window.lucide) lucide.createIcons();
+    }
+  }
+
   const newChannel = {
     id: "chn_" + new Date().getTime(),
     name: name,
-    platform: selectedModalPlatform || "telegram",
+    platform: platform,
     target: target,
     token: token,
     aiPersona: "formal_news",
@@ -1419,7 +1499,7 @@ function submitSaveChannel() {
   fetchRealChannelMemberCounts(false);
   closeModal("channelModal");
   addLiveLog(`کانال جدید «${name}» با موفقیت به سامانه متصل شد.`, "success");
-  alert(`✅ کانال «${name}» با موفقیت متصل و ذخیره شد!`);
+  alert(`✅ کانال «${name}» با موفقیت تایید، متصل و ذخیره شد!`);
 }
 
 function recheckCurrentChannelBot() {
