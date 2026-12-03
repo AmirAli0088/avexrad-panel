@@ -903,6 +903,50 @@
                   <option value="">همه / انتخاب دستی</option>
                 </select>
               </div>
+
+              <!-- تنظیمات گروهی دسته‌بندی انتخاب‌شده (امضا، لحن و تنظیمات یکجا) -->
+              <div id="pubCategoryBulkSettingsBox" class="hidden p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 space-y-2 text-[11px]">
+                <div class="flex items-center justify-between text-purple-200 font-bold">
+                  <span class="flex items-center gap-1.5">
+                    <i data-lucide="sliders" class="w-3.5 h-3.5 text-purple-400"></i>
+                    <span>تنظیمات یکجای دسته‌بندی</span>
+                  </span>
+                  <span id="catBulkCountBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">۰ کانال</span>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-slate-300">مدل و لحن پیام:</label>
+                  <select id="catBulkAiPersona" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none">
+                    <option value="">— بدون تغییر —</option>
+                    <option value="formal_news">رسمی و خبری</option>
+                    <option value="friendly">صمیمی و محاوره‌ای</option>
+                    <option value="expert_analytical">تحلیلی و تخصصی</option>
+                    <option value="marketing_sales">تبلیغاتی و فروش‌محور</option>
+                  </select>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-slate-300">امضای زیر پیام (برای کل دسته‌بندی):</label>
+                  <textarea id="catBulkSignature" rows="2" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 text-[11px] text-white placeholder-slate-500 focus:outline-none" placeholder="مثلاً: ✨ اَوِکس گلد | @avexgold"></textarea>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-slate-300">کلمات ممنوعه (جداشده با ویرگول):</label>
+                  <input type="text" id="catBulkForbiddenWords" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2 py-1.5 text-[11px] text-white placeholder-slate-500 focus:outline-none" placeholder="خالی بگذارید اگر تغییر نمی‌کند">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <select id="catBulkAllowImage" class="bg-slate-950 border border-white/10 rounded-lg px-2 py-1 text-[10px] text-slate-200">
+                    <option value="">تصویر امروز: بدون تغییر</option>
+                    <option value="true">تصویر امروز: فعال</option>
+                    <option value="false">تصویر امروز: غیرفعال</option>
+                  </select>
+                  <select id="catBulkAutopilot" class="bg-slate-950 border border-white/10 rounded-lg px-2 py-1 text-[10px] text-slate-200">
+                    <option value="">پست خودکار: بدون تغییر</option>
+                    <option value="true">پست خودکار: فعال</option>
+                    <option value="false">پست خودکار: غیرفعال</option>
+                  </select>
+                </div>
+                <button type="button" onclick="applyBulkSettingsToCategory()" class="w-full py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] transition cursor-pointer">
+                  اعمال تنظیمات روی تمام کانال‌های این دسته‌بندی
+                </button>
+              </div>
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-white">کانال‌های مقصد:</span>
                 <button type="button" onclick="selectAllPublisherChannels()" class="text-[11px] text-cyan-400 hover:text-cyan-300 cursor-pointer font-bold">انتخاب همه</button>
