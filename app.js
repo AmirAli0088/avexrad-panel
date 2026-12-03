@@ -541,6 +541,10 @@ function loginSuccess(user, notify = true) {
 
   const headerUser = document.getElementById("headerAdminUsername");
   if (headerUser) headerUser.textContent = user.fullName || user.username;
+  const drawerUser = document.getElementById("drawerUserName");
+  if (drawerUser) drawerUser.textContent = user.fullName || user.username;
+  const drawerRole = document.getElementById("drawerUserRole");
+  if (drawerRole) drawerRole.textContent = (user.role === "super_admin" || user.planId === "super_admin") ? "مدیر ارشد (VIP)" : `اشتراک ${(user.planId || "basic").toUpperCase()}`;
 
   // بارگذاری کانال‌های اختصاصی کاربر (کانال‌های رسمی اَوِکس‌راد فقط برای پنل ادمین فعال است)
   loadUserChannelsAndSetup(user);
@@ -898,6 +902,19 @@ function openChannelTabBulkCategory(catId) {
   document.getElementById("chTabBulkCatId").value = cat.id;
   document.getElementById("chTabBulkCatName").textContent = `${cat.name} (${targets.length} کانال)`;
 
+  const nameIn = document.getElementById("chTabBulkCatNameInput");
+  if (nameIn) nameIn.value = cat.name || "";
+
+  const chBoxWrap = document.getElementById("chTabBulkChannelsCheckboxes");
+  if (chBoxWrap) {
+    chBoxWrap.innerHTML = (AppState.channels || []).map(c => `
+      <label class="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-white/10 text-slate-200 cursor-pointer">
+        <input type="checkbox" class="ch-tab-bulk-member accent-purple-500" value="${c.id}" ${idSet.has(c.id) ? "checked" : ""}>
+        <span>${c.name}</span>
+      </label>
+    `).join("");
+  }
+
   if (targets.length > 0) {
     document.getElementById("chTabBulkAiPersona").value = targets[0].aiPersona || "";
     document.getElementById("chTabBulkSignature").value = targets[0].signature || "";
@@ -909,13 +926,25 @@ function openChannelTabBulkCategory(catId) {
 
 async function applyChannelTabBulkSettings() {
   const catId = (document.getElementById("chTabBulkCatId") || {}).value || "";
-  const cat = getChannelCategories().find(c => c.id === catId);
+  const cats = getChannelCategories();
+  const cat = cats.find(c => c.id === catId);
   if (!cat) return;
+
+  const newCatName = ((document.getElementById("chTabBulkCatNameInput") || {}).value || "").trim();
+  if (newCatName) cat.name = newCatName;
+
+  const checkedMembers = Array.from(document.querySelectorAll(".ch-tab-bulk-member:checked")).map(el => el.value);
+  if (checkedMembers.length > 0) {
+    cat.channelIds = checkedMembers;
+  }
+  saveChannelCategories(cats);
+  renderChannelCategoriesBar();
+  renderPublisherChannelsList();
 
   const idSet = new Set(cat.channelIds || []);
   const targets = (AppState.channels || []).filter(c => idSet.has(c.id));
   if (targets.length === 0) {
-    alert("هیچ کانالی در این دسته‌بندی یافت نشد.");
+    alert("حداقل یک کانال باید عضو این دسته‌بندی باشد.");
     return;
   }
 
@@ -1374,6 +1403,22 @@ function deleteCurrentChannel() {
 // ==============================================================================
 let selectedModalPlatform = "telegram";
 
+function resetChannelModalTestResults() {
+  const hcBox = document.getElementById("healthCheckResultBox");
+  const hcItems = document.getElementById("healthCheckItems");
+  const hcMsg = document.getElementById("healthCheckMessage");
+  const tsBox = document.getElementById("testSendResultBox");
+  const btnHc = document.getElementById("btnRunHealthCheck");
+  if (hcBox) hcBox.classList.add("hidden");
+  if (hcItems) hcItems.innerHTML = "";
+  if (hcMsg) { hcMsg.textContent = ""; hcMsg.className = "p-2 rounded-lg text-[11px] leading-relaxed"; }
+  if (tsBox) { tsBox.classList.add("hidden"); tsBox.innerHTML = ""; }
+  if (btnHc && !btnHc.disabled) {
+    btnHc.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>تست اتصال و بررسی سلامت خودکار (One-Click Health Check)</span>`;
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
 function openAddChannelModal() {
   const isSuper = (AppState.user && AppState.user.planId === "super_admin");
   const maxChannels = isSuper ? 9999 : AppState.currentPlan.maxChannels;
@@ -1381,16 +1426,43 @@ function openAddChannelModal() {
     alert(`شما به حداکثر سقف مجاز کانال‌های متصل در این پلن (${maxChannels} پلتفرم) رسیده‌اید. برای افزودن کانال بیشتر، پلن خود را ارتقا دهید یا یک کانال فعلی را حذف نمایید.`);
     return;
   }
+  const editEl = document.getElementById("modalEditingChannelId");
+  if (editEl) editEl.value = "";
+  const titleEl = document.getElementById("channelModalTitle");
+  if (titleEl) titleEl.textContent = "اتصال و تست هوشمند ربات و کانال";
   document.getElementById("modalChannelName").value = "";
   document.getElementById("modalBotToken").value = "";
   document.getElementById("modalChannelTarget").value = "";
-  document.getElementById("healthCheckResultBox").classList.add("hidden");
+  resetChannelModalTestResults();
   selectModalPlatform("telegram");
+  openModal("channelModal");
+}
+
+function openEditActiveChannelModal() {
+  if (!AppState.activeChannelId || AppState.activeChannelId === "all") {
+    alert("لطفاً ابتدا یک کانال را انتخاب کنید.");
+    return;
+  }
+  const ch = (AppState.channels || []).find(c => c.id === AppState.activeChannelId);
+  if (!ch) return;
+
+  const editEl = document.getElementById("modalEditingChannelId");
+  if (editEl) editEl.value = ch.id;
+  const titleEl = document.getElementById("channelModalTitle");
+  if (titleEl) titleEl.textContent = `ویرایش مشخصات و تست کانال «${ch.name}»`;
+  document.getElementById("modalChannelName").value = ch.name || "";
+  document.getElementById("modalBotToken").value = "";
+  document.getElementById("modalChannelTarget").value = ch.target || "";
+  resetChannelModalTestResults();
+  selectModalPlatform(ch.platform || "telegram");
+  const tokIn = document.getElementById("modalBotToken");
+  if (tokIn) tokIn.placeholder = "خالی بگذارید اگر تغییر نمی‌کند (توکن رمزنگاری‌شده در سرور محفوظ است)";
   openModal("channelModal");
 }
 
 function selectModalPlatform(plat) {
   selectedModalPlatform = plat;
+  resetChannelModalTestResults();
   ["telegram", "bale", "rubika", "eitaa"].forEach(p => {
     const btn = document.getElementById("platformBtn_" + p);
     if (btn) {
@@ -1451,14 +1523,16 @@ function selectModalPlatform(plat) {
 
 // اجرای تست سلامت خودکار (با قابلیت تست زنده واقعی و تست شبیه‌سازی دقیق)
 async function runLiveHealthCheck() {
+  resetChannelModalTestResults();
   const token = document.getElementById("modalBotToken").value.trim();
   const target = document.getElementById("modalChannelTarget").value.trim();
+  const editingId = (document.getElementById("modalEditingChannelId") || {}).value || "";
   const btn = document.getElementById("btnRunHealthCheck");
   const resultBox = document.getElementById("healthCheckResultBox");
   const itemsBox = document.getElementById("healthCheckItems");
   const msgBox = document.getElementById("healthCheckMessage");
 
-  if (!token) {
+  if (!token && !editingId) {
     alert("لطفاً توکن ربات را وارد کنید.");
     return;
   }
@@ -1473,6 +1547,7 @@ async function runLiveHealthCheck() {
     try {
       const res = await callGasApi("bot/test_connection", {
         platform: selectedModalPlatform,
+        channel_id: editingId,
         bot_token: token,
         channel_target: target
       });
@@ -1615,12 +1690,14 @@ async function findRubikaChatIdAuto() {
 }
 
 async function runTestSendAndDelete() {
+  resetChannelModalTestResults();
   const token = document.getElementById("modalBotToken").value.trim();
   const target = document.getElementById("modalChannelTarget").value.trim();
+  const editingId = (document.getElementById("modalEditingChannelId") || {}).value || "";
   const btn = document.getElementById("btnTestSendAndDelete");
   const box = document.getElementById("testSendResultBox");
 
-  if (!token || !target) {
+  if ((!token && !editingId) || !target) {
     alert("لطفاً ابتدا توکن ربات و شناسه کانال را وارد کنید.");
     return;
   }
@@ -1632,6 +1709,7 @@ async function runTestSendAndDelete() {
   try {
     let res = await callGasApi("bot/test_send_and_delete", {
       platform: selectedModalPlatform,
+      channel_id: editingId,
       bot_token: token,
       channel_target: target
     });
@@ -1705,36 +1783,41 @@ async function submitSaveChannel() {
   const nameEl = document.getElementById("modalChannelName");
   const tokenEl = document.getElementById("modalBotToken");
   const targetEl = document.getElementById("modalChannelTarget");
+  const editingId = (document.getElementById("modalEditingChannelId") || {}).value || "";
   const name = (nameEl ? nameEl.value : "").trim();
   const token = (tokenEl ? tokenEl.value : "").trim();
   const target = (targetEl ? targetEl.value : "").trim();
   const platform = selectedModalPlatform || "telegram";
 
-  if (!name || !token || !target) {
-    alert("لطفاً تمامی فیلدها (نام کانال، توکن ربات و آیدی کانال) را پر نمایید.");
+  if (!name || (!token && !editingId) || !target) {
+    alert("لطفاً تمامی فیلدهای الزامی (نام کانال، توکن ربات و آیدی کانال) را پر نمایید.");
     return;
   }
 
   const saveBtn = document.querySelector('#channelModal button[onclick*="submitSaveChannel"]');
-  const origSaveHtml = saveBtn ? saveBtn.innerHTML : "";
-  if (saveBtn) {
+  const origSaveHtml = saveBtn ? saveBtn.innerHTML : "ذخیره کانال در پنل";
+  const setSaveStep = (label) => {
+    if (!saveBtn) return;
     saveBtn.disabled = true;
-    saveBtn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i><span>در حال اعتبارسنجی واقعی توکن و کانال...</span>`;
+    saveBtn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i><span>${label}</span>`;
     if (window.lucide) lucide.createIcons();
-  }
+  };
+
+  setSaveStep("در حال اعتبارسنجی اتصال و دسترسی...");
 
   try {
     let checkResult = null;
     try {
       const res = await callGasApi("bot/test_connection", {
         platform: platform,
+        channel_id: editingId,
         bot_token: token,
         channel_target: target
       });
       if (res && res.result) checkResult = res.result;
     } catch (gasErr) {}
 
-    if (!checkResult && platform === "telegram") {
+    if (!checkResult && platform === "telegram" && token) {
       try {
         const meRes = await fetch("https://api.telegram.org/bot" + encodeURIComponent(token) + "/getMe");
         const meJson = await meRes.json();
@@ -1755,9 +1838,74 @@ async function submitSaveChannel() {
     if (!checkResult || !checkResult.botValid || checkResult.channelAccessible === false || checkResult.success === false) {
       const errReason = (checkResult && checkResult.statusMessage) || "اعتبارسنجی توکن یا دسترسی به کانال با سرور ناموفق بود. لطفاً توکن و آیدی کانال را بررسی کنید.";
       addLiveLog(`❌ خطا در اتصال کانال «${name}»: ${errReason}`, "error");
-      alert(`❌ امکان ذخیره کانال وجود ندارد:\n${errReason}`);
+      alert(`❌ ناموفق: امکان ذخیره کانال وجود ندارد:\n${errReason}`);
       return;
     }
+
+    setSaveStep("در حال رمزنگاری و ذخیره دائمی در دیتابیس...");
+    const channelId = editingId || ("chn_" + new Date().getTime());
+    const existingCh = editingId ? (AppState.channels || []).find(c => c.id === editingId) : null;
+    const defaultSig = (existingCh && existingCh.signature) || `⚡️ ${name} | پشتیبانی شده توسط اَوِکس راد`;
+
+    const savePayload = {
+      channel_id: channelId,
+      platform: platform,
+      channel_name: name,
+      channel_target: target,
+      ai_persona: (existingCh && existingCh.aiPersona) || "formal_news",
+      signature: defaultSig,
+      forbidden_words: (existingCh && existingCh.forbiddenWords) || "",
+      allow_image_today: existingCh ? (existingCh.allowImageToday !== false) : true,
+      is_autopilot: existingCh ? !!existingCh.isAutopilot : true
+    };
+    if (token) savePayload.raw_token = token;
+
+    const saveRes = await callGasApi("channels/save", savePayload);
+    if (saveRes && saveRes.ok === false && !saveRes.sessionExpired) {
+      alert(`❌ خطا در ذخیره کانال در دیتابیس:\n${saveRes.error || "خطا در ذخیره‌سازی"}`);
+      return;
+    }
+
+    if (existingCh) {
+      existingCh.name = name;
+      existingCh.platform = platform;
+      existingCh.target = target;
+      existingCh.token = "";
+      existingCh.hasToken = true;
+      existingCh.isBackendManaged = true;
+    } else {
+      const newChannel = {
+        id: channelId,
+        name: name,
+        platform: platform,
+        target: target,
+        token: "",
+        hasToken: true,
+        isBackendManaged: true,
+        aiPersona: "formal_news",
+        signature: defaultSig,
+        forbiddenWords: "",
+        allowImageToday: true,
+        isAutopilot: true,
+        status: "active",
+        membersCount: null
+      };
+      AppState.channels.push(newChannel);
+      AppState.activeChannelId = newChannel.id;
+    }
+
+    saveChannelsToStorage();
+    renderChannelButtons();
+    renderActiveChannelDetails();
+    checkChannelGatekeeper();
+    updateRealKpiDisplays();
+    updateAutopilotAndCountdownState();
+    fetchRealChannelMemberCounts(false);
+    closeModal("channelModal");
+    addLiveLog(`کانال «${name}» با رمزنگاری کامل در دیتابیس ابری ذخیره شد.`, "success");
+    alert(editingId ? `✅ مشخصات کانال «${name}» با موفقیت ویرایش و ذخیره شد!` : `✅ کانال «${name}» با موفقیت تایید، رمزنگاری و برای همیشه در دیتابیس ذخیره شد!`);
+  } catch (err) {
+    alert("❌ خطای غیرمنتظره هنگام ذخیره کانال: " + (err.message || err));
   } finally {
     if (saveBtn) {
       saveBtn.disabled = false;
@@ -1765,59 +1913,6 @@ async function submitSaveChannel() {
       if (window.lucide) lucide.createIcons();
     }
   }
-
-  const channelId = "chn_" + new Date().getTime();
-  const defaultSig = `⚡️ ${name} | پشتیبانی شده توسط اَوِکس راد`;
-
-  // ذخیره دائمی و رمزنگاری‌شده در دیتابیس گوگل شیت (بدون نگهداری توکن خام در مرورگر)
-  try {
-    const saveRes = await callGasApi("channels/save", {
-      channel_id: channelId,
-      platform: platform,
-      channel_name: name,
-      channel_target: target,
-      raw_token: token,
-      ai_persona: "formal_news",
-      signature: defaultSig,
-      forbidden_words: "",
-      allow_image_today: true,
-      is_autopilot: true
-    });
-    if (saveRes && saveRes.ok === false && !saveRes.sessionExpired) {
-      alert(`❌ خطا در ذخیره کانال در دیتابیس:\n${saveRes.error || "سقف مجاز پلن پر شده است."}`);
-      return;
-    }
-  } catch (saveErr) {}
-
-  const newChannel = {
-    id: channelId,
-    name: name,
-    platform: platform,
-    target: target,
-    token: "",
-    hasToken: true,
-    isBackendManaged: true,
-    aiPersona: "formal_news",
-    signature: defaultSig,
-    forbiddenWords: "",
-    allowImageToday: true,
-    isAutopilot: true,
-    status: "active",
-    membersCount: null
-  };
-
-  AppState.channels.push(newChannel);
-  AppState.activeChannelId = newChannel.id;
-  saveChannelsToStorage();
-  renderChannelButtons();
-  renderActiveChannelDetails();
-  checkChannelGatekeeper();
-  updateRealKpiDisplays();
-  updateAutopilotAndCountdownState();
-  fetchRealChannelMemberCounts(false);
-  closeModal("channelModal");
-  addLiveLog(`کانال جدید «${name}» با رمزنگاری کامل در دیتابیس ابری ذخیره و متصل شد.`, "success");
-  alert(`✅ کانال «${name}» با موفقیت تایید، رمزنگاری و برای همیشه در دیتابیس ذخیره شد!`);
 }
 
 function recheckCurrentChannelBot() {
@@ -2663,20 +2758,31 @@ function deleteClient(clientId) {
 function editClientCredentials(clientId) {
   const client = AppState.clients.find(c => c.id === clientId);
   if (!client) return;
-  const newUser = prompt(`نام کاربری جدید برای «${client.fullName}»:`, client.username);
+  const newFullName = prompt(`نام و نام خانوادگی جدید برای «${client.fullName}»:`, client.fullName || "");
+  if (newFullName === null) return;
+  const newUser = prompt(`نام کاربری جدید برای «${newFullName.trim() || client.fullName}»:`, client.username);
   if (newUser === null) return;
   const newPass = prompt(`رمز عبور جدید برای «@${newUser.trim() || client.username}» (خالی = بدون تغییر):`, client.password || "");
   if (newPass === null) return;
+  const newPlan = prompt(`سطح پلن (basic / advanced / pro):`, client.planId || "basic");
+  if (newPlan === null) return;
+  const newSubEnd = prompt(`اعتبار اشتراک:`, client.subEnd || "۳۰ روز");
+  if (newSubEnd === null) return;
 
   const oldUsername = client.username;
+  if (newFullName.trim()) client.fullName = newFullName.trim();
   if (newUser.trim()) client.username = newUser.trim();
   if (newPass.trim()) client.password = newPass.trim();
+  if (["basic", "advanced", "pro"].includes(newPlan.trim().toLowerCase())) client.planId = newPlan.trim().toLowerCase();
+  if (newSubEnd.trim()) client.subEnd = newSubEnd.trim();
 
   localStorage.setItem("AVEXRAD_CLIENTS", JSON.stringify(AppState.clients));
   const regIdx = REGISTERED_CLIENT_ACCOUNTS.findIndex(c => c.username.toLowerCase() === oldUsername.toLowerCase());
   if (regIdx !== -1) {
     REGISTERED_CLIENT_ACCOUNTS[regIdx].username = client.username;
     REGISTERED_CLIENT_ACCOUNTS[regIdx].password = client.password;
+    REGISTERED_CLIENT_ACCOUNTS[regIdx].fullName = client.fullName;
+    REGISTERED_CLIENT_ACCOUNTS[regIdx].planId = client.planId;
   } else {
     REGISTERED_CLIENT_ACCOUNTS.push({
       username: client.username,
@@ -2692,12 +2798,14 @@ function editClientCredentials(clientId) {
     old_username: oldUsername,
     new_username: client.username,
     new_password: client.password,
-    full_name: client.fullName
+    full_name: client.fullName,
+    plan_id: client.planId,
+    subscription_end: client.subEnd
   });
 
   renderClientsTable();
-  addLiveLog(`اطلاعات ورود مشتری «${client.fullName}» به @${client.username} تغییر یافت.`, "success");
-  alert(`✅ اطلاعات ورود به‌روزرسانی شد:\nنام کاربری: ${client.username}\nرمز عبور: ${client.password}`);
+  addLiveLog(`اطلاعات کامل مشتری «${client.fullName}» (@${client.username}) به‌روزرسانی شد.`, "success");
+  alert(`✅ اطلاعات کاربر به‌روزرسانی شد:\nنام: ${client.fullName}\nنام کاربری: ${client.username}\nپلن: ${client.planId}`);
 }
 
 function updateAdminCredentials() {
@@ -3161,6 +3269,7 @@ function openModal(id) {
 function closeModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.add("hidden");
+  if (id === "channelModal") resetChannelModalTestResults();
 }
 
 function openConfigModal() {
@@ -3478,7 +3587,95 @@ function openProfileModal() {
     if (chBar) chBar.style.width = `${Math.min(100, Math.round((chCount / p.maxChannels) * 100))}%`;
   }
 
+  const fnIn = document.getElementById("profileFullNameInput");
+  const emIn = document.getElementById("profileEmailInput");
+  const phIn = document.getElementById("profilePhoneInput");
+  const bzIn = document.getElementById("profileBusinessInput");
+  const npIn = document.getElementById("profileNewPassInput");
+  const planNameEl = document.getElementById("profilePlanNameDisplay");
+  const subEndEl = document.getElementById("profileSubEndDisplay");
+
+  const u = AppState.user || {};
+  if (fnIn) fnIn.value = u.fullName || u.username || "";
+  if (emIn) emIn.value = u.email || "";
+  if (phIn) phIn.value = u.phone || "";
+  if (bzIn) bzIn.value = u.businessName || "";
+  if (npIn) npIn.value = "";
+  if (planNameEl) planNameEl.textContent = (AppState.currentPlan && AppState.currentPlan.name) || (u.planId || "basic");
+  if (subEndEl) subEndEl.textContent = u.subscriptionEnd || "فعال";
+
   openModal("profileModal");
+
+  callGasApi("profile/get", {}).then(res => {
+    if (res && res.ok && res.profile) {
+      const pr = res.profile;
+      if (fnIn && pr.fullName) fnIn.value = pr.fullName;
+      if (emIn && pr.email) emIn.value = pr.email;
+      if (phIn && pr.phone) phIn.value = pr.phone;
+      if (bzIn && pr.businessName) bzIn.value = pr.businessName;
+      if (subEndEl && pr.subscriptionEnd) subEndEl.textContent = pr.subscriptionEnd;
+    }
+  }).catch(() => {});
+}
+
+async function saveUserProfileModal() {
+  const fnIn = document.getElementById("profileFullNameInput");
+  const emIn = document.getElementById("profileEmailInput");
+  const phIn = document.getElementById("profilePhoneInput");
+  const bzIn = document.getElementById("profileBusinessInput");
+  const npIn = document.getElementById("profileNewPassInput");
+  const btn = document.getElementById("btnSaveUserProfile");
+
+  const fullName = fnIn ? fnIn.value.trim() : "";
+  const email = emIn ? emIn.value.trim() : "";
+  const phone = phIn ? phIn.value.trim() : "";
+  const businessName = bzIn ? bzIn.value.trim() : "";
+  const newPass = npIn ? npIn.value.trim() : "";
+
+  if (!fullName) {
+    alert("لطفاً نام و نام خانوادگی خود را وارد کنید.");
+    if (fnIn) fnIn.focus();
+    return;
+  }
+  if (newPass && newPass.length < 4) {
+    alert("رمز عبور جدید باید حداقل ۴ کاراکتر باشد.");
+    if (npIn) npIn.focus();
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "در حال رمزنگاری و ذخیره پروفایل...";
+  }
+  try {
+    if (AppState.user) {
+      AppState.user.fullName = fullName;
+      AppState.user.email = email;
+      AppState.user.phone = phone;
+      AppState.user.businessName = businessName;
+      localStorage.setItem("AVEXRAD_AUTH_USER", JSON.stringify(AppState.user));
+    }
+    const headerUser = document.getElementById("headerAdminUsername");
+    if (headerUser) headerUser.textContent = fullName;
+    const drawerUser = document.getElementById("drawerUserName");
+    if (drawerUser) drawerUser.textContent = fullName;
+
+    await callGasApi("profile/update", {
+      full_name: fullName,
+      email: email,
+      phone: phone,
+      business_name: businessName,
+      new_password: newPass
+    });
+    if (npIn) npIn.value = "";
+    addLiveLog(`پروفایل کاربری «${fullName}» با موفقیت به‌روزرسانی و ذخیره شد.`, "success");
+    alert("✅ پروفایل کاربری شما با موفقیت ذخیره و در منو به‌روزرسانی شد!");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "ذخیره و رمزنگاری تغییرات پروفایل";
+    }
+  }
 }
 
 function switchAdminUser(username) {
