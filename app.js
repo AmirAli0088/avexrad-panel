@@ -2088,7 +2088,7 @@ async function publishMultiChannelZeroStorage() {
           const relayRes = await callGasApi("channel/relay_publish", {
             platform: ch.platform,
             channel_id: ch.id,
-            token: rawToken,
+            bot_token: rawToken,
             target: ch.target,
             caption: fullCaption,
             media_type: mediaType,
@@ -3204,7 +3204,7 @@ async function fetchRealChannelMemberCounts(notify = false) {
       try {
         const data = rawToken
           ? await (await fetch(`https://api.telegram.org/bot${rawToken}/getChatMemberCount?chat_id=${encodeURIComponent(ch.target)}`)).json()
-          : await callGasApi("channel/get_member_count", { platform: "telegram", channel_id: ch.id, token: "", target: ch.target });
+          : await callGasApi("channel/get_member_count", { platform: "telegram", channel_id: ch.id, bot_token: "", target: ch.target });
         if (data && data.ok && typeof data.result === "number") {
           ch.membersCount = data.result;
           ch._realStatsFetched = true;
@@ -3222,7 +3222,7 @@ async function fetchRealChannelMemberCounts(notify = false) {
     } else if (ch.platform === "bale") {
       if (notify) showProgress(`⏳ در حال دریافت تعداد اعضای زنده از بله (${ch.target})...`);
       try {
-        const data = await callGasApi("channel/get_member_count", { platform: "bale", channel_id: ch.id, token: rawToken, target: ch.target });
+        const data = await callGasApi("channel/get_member_count", { platform: "bale", channel_id: ch.id, bot_token: rawToken, target: ch.target });
         if (data && data.ok && typeof data.result === "number") {
           ch.membersCount = data.result;
           ch._realStatsFetched = true;
