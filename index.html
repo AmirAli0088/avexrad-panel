@@ -613,6 +613,53 @@
           <div id="channelCategoriesBar" class="flex flex-wrap items-center gap-2 text-xs">
             <!-- با جاوااسکریپت پر می‌شود -->
           </div>
+
+          <!-- تنظیمات یکجای دسته‌بندی در تب مدیریت کانال‌ها -->
+          <div id="channelTabCategoryBulkBox" class="hidden p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/30 space-y-2.5 text-xs mt-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-purple-200 flex items-center gap-1.5">
+                <i data-lucide="sliders" class="w-4 h-4 text-purple-400"></i>
+                <span>ویرایش گروهی دسته‌بندی: <span id="chTabBulkCatName" class="text-cyan-300">-</span></span>
+              </span>
+              <button type="button" onclick="document.getElementById('channelTabCategoryBulkBox').classList.add('hidden')" class="text-slate-400 hover:text-white text-xs">بستن ✕</button>
+            </div>
+            <input type="hidden" id="chTabBulkCatId" value="">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div class="space-y-1">
+                <label class="text-[11px] text-slate-300">مدل و لحن پیام (AI Persona):</label>
+                <select id="chTabBulkAiPersona" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white">
+                  <option value="">— بدون تغییر —</option>
+                  <option value="formal_news">رسمی و خبری</option>
+                  <option value="friendly">صمیمی و محاوره‌ای</option>
+                  <option value="expert_analytical">تحلیلی و تخصصی</option>
+                  <option value="marketing_sales">تبلیغاتی و فروش‌محور</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] text-slate-300">کلمات ممنوعه (جداشده با ویرگول):</label>
+                <input type="text" id="chTabBulkForbiddenWords" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white" placeholder="خالی بگذارید اگر تغییر نمی‌کند">
+              </div>
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-300">امضای زیر پیام (اعمال روی تمام کانال‌های این دسته‌بندی):</label>
+              <textarea id="chTabBulkSignature" rows="2" class="w-full bg-slate-950 border border-white/10 rounded-lg p-2 text-xs text-white"></textarea>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select id="chTabBulkAllowImage" class="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200">
+                <option value="">تصویر امروز: بدون تغییر</option>
+                <option value="true">تصویر امروز: فعال</option>
+                <option value="false">تصویر امروز: غیرفعال</option>
+              </select>
+              <select id="chTabBulkAutopilot" class="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200">
+                <option value="">پست خودکار: بدون تغییر</option>
+                <option value="true">پست خودکار: فعال</option>
+                <option value="false">پست خودکار: غیرفعال</option>
+              </select>
+              <button type="button" onclick="applyChannelTabBulkSettings()" class="py-1.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition cursor-pointer">
+                اعمال روی کل دسته‌بندی
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -802,15 +849,26 @@
             </div>
           </div>
 
+          <div id="clientAgentDailySummaryBox" class="hidden p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-300 flex items-center gap-1.5">
+                <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+                <span id="clientAgentDailySummaryTitle">نتیجه نهایی و جمع‌بندی امروز</span>
+              </span>
+              <span id="clientAgentDailySummaryTime" class="text-[10px] font-mono text-emerald-400">-</span>
+            </div>
+            <p id="clientAgentDailySummaryText" class="text-[11px] text-slate-200 leading-relaxed"></p>
+          </div>
+
           <div class="space-y-2">
             <div class="text-xs font-bold text-slate-300 flex items-center justify-between">
-              <span>گزارش‌های اخیر اجرای ایجنت:</span>
+              <span>گزارش لحظه‌به‌لحظه فعالیت ایجنت:</span>
               <button type="button" onclick="refreshClientAgentState()" class="text-[11px] text-cyan-400 hover:text-cyan-300 cursor-pointer flex items-center gap-1">
                 <i data-lucide="refresh-cw" class="w-3 h-3"></i>
                 <span>بروزرسانی</span>
               </button>
             </div>
-            <div id="clientAgentLogsList" class="space-y-1.5 max-h-40 overflow-y-auto pr-1 text-[11px] text-slate-400">
+            <div id="clientAgentLogsList" class="space-y-1.5 max-h-48 overflow-y-auto pr-1 text-[11px] text-slate-400">
               <div class="p-2.5 rounded-lg bg-slate-950/60 border border-white/5 text-center">گزارشی هنوز ثبت نشده است.</div>
             </div>
           </div>
@@ -1638,6 +1696,15 @@
           <i data-lucide="zap" class="w-4 h-4"></i>
           <span>تست اتصال و بررسی سلامت خودکار (One-Click Health Check)</span>
         </button>
+
+        <!-- دکمه تست ارسال واقعی و حذف خودکار پیام -->
+        <button type="button" onclick="runTestSendAndDelete()" id="btnTestSendAndDelete" class="w-full py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 font-bold text-xs hover:bg-emerald-500/10 transition flex items-center justify-center gap-2">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          <span>تست ارسال واقعی و حذف خودکار پیام (اطمینان ۱۰۰٪ از دسترسی ارسال)</span>
+        </button>
+
+        <!-- نتیجه تست ارسال واقعی -->
+        <div id="testSendResultBox" class="hidden p-3 rounded-xl bg-slate-950 border border-white/10 text-[11px] space-y-1.5 leading-relaxed"></div>
 
         <!-- باکس گزارش زنده سلامت (Live Diagnostics Feedback) -->
         <div id="healthCheckResultBox" class="hidden p-3.5 rounded-xl bg-slate-950 border border-white/10 space-y-2 text-xs">
