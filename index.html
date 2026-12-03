@@ -121,8 +121,8 @@
       <div class="flex items-center gap-2.5">
         <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 to-purple-600 flex items-center justify-center font-black text-cyan-400 text-sm">AR</div>
         <div>
-          <div class="font-bold text-xs text-white" id="drawerUserName">امیرعلی عبدالعظیمی</div>
-          <span class="text-[10px] text-cyan-400 font-mono" id="drawerUserRole">مدیر ارشد (VIP)</span>
+          <div class="font-bold text-xs text-white" id="drawerUserName">کاربر سامانه</div>
+          <span class="text-[10px] text-cyan-400 font-mono" id="drawerUserRole"></span>
         </div>
       </div>
       <button onclick="closeMobileDrawer()" class="p-1 rounded-lg text-slate-400 hover:text-white">
@@ -626,6 +626,16 @@
             <input type="hidden" id="chTabBulkCatId" value="">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <div class="space-y-1">
+                <label class="text-[11px] text-slate-300">نام پوشه / دسته‌بندی:</label>
+                <input type="text" id="chTabBulkCatNameInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white" placeholder="نام دسته‌بندی">
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] text-slate-300">کانال‌های عضو این پوشه:</label>
+                <div id="chTabBulkChannelsCheckboxes" class="flex flex-wrap gap-1.5 bg-slate-950 border border-white/10 rounded-lg p-2 max-h-20 overflow-y-auto text-[11px]"></div>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div class="space-y-1">
                 <label class="text-[11px] text-slate-300">مدل و لحن پیام (AI Persona):</label>
                 <select id="chTabBulkAiPersona" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white">
                   <option value="">— بدون تغییر —</option>
@@ -755,11 +765,17 @@
 
           </div>
 
-          <div class="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
-            <button type="button" onclick="deleteCurrentChannel()" class="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
-              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              <span>حذف این کانال و آزادسازی سهمیه</span>
-            </button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="deleteCurrentChannel()" class="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span>حذف این کانال و آزادسازی سهمیه</span>
+              </button>
+              <button type="button" onclick="openEditActiveChannelModal()" class="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                <span>ویرایش مشخصات، توکن API و تست</span>
+              </button>
+            </div>
             <button onclick="saveCurrentChannelSettings()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-bold text-xs hover:brightness-110 transition shadow-md shadow-cyan-500/20">
               ذخیره تنظیمات این کانال
             </button>
@@ -1631,12 +1647,13 @@
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <h3 class="font-bold text-base text-white flex items-center gap-2">
           <i data-lucide="link" class="w-5 h-5 text-cyan-400"></i>
-          <span>اتصال و تست هوشمند ربات و کانال</span>
+          <span id="channelModalTitle">اتصال و تست هوشمند ربات و کانال</span>
         </h3>
         <button onclick="closeModal('channelModal')" class="text-slate-400 hover:text-white">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
+      <input type="hidden" id="modalEditingChannelId" value="">
 
       <div class="space-y-4">
         
@@ -1673,7 +1690,7 @@
         <!-- نام نمایشی کانال -->
         <div class="space-y-1.5">
           <label class="text-xs font-semibold text-slate-300">نام نمایشی کانال در پنل:</label>
-          <input type="text" id="modalChannelName" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" placeholder="مثال: کانال رسمی اَوِکس‌راد">
+          <input type="text" id="modalChannelName" oninput="resetChannelModalTestResults()" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" placeholder="مثال: کانال رسمی اَوِکس‌راد">
         </div>
 
         <!-- توکن ربات -->
@@ -1682,13 +1699,13 @@
             <span>توکن ربات (BotFather Token):</span>
             <span class="text-[11px] text-cyan-400">ذخیره با رمزنگاری ابری</span>
           </label>
-          <input type="password" id="modalBotToken" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white ltr focus:outline-none focus:border-cyan-400 font-mono" placeholder="123456789:AAFg8...">
+          <input type="password" id="modalBotToken" oninput="resetChannelModalTestResults()" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white ltr focus:outline-none focus:border-cyan-400 font-mono" placeholder="123456789:AAFg8...">
         </div>
 
         <!-- آیدی عددی یا یوزرنیم کانال -->
         <div class="space-y-1.5">
           <label class="text-xs font-semibold text-slate-300" id="modalChannelTargetLabel">آیدی عددی یا یوزرنیم کانال / گروه:</label>
-          <input type="text" id="modalChannelTarget" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white ltr focus:outline-none focus:border-cyan-400 font-mono" placeholder="@YourChannelName یا 100123456789-">
+          <input type="text" id="modalChannelTarget" oninput="resetChannelModalTestResults()" class="w-full bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs text-white ltr focus:outline-none focus:border-cyan-400 font-mono" placeholder="@YourChannelName یا 100123456789-">
           <button type="button" id="btnRubikaFindChatId" onclick="findRubikaChatIdAuto()" class="hidden w-full py-1.5 px-3 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 text-[11px] font-bold transition cursor-pointer">
             🔍 استخراج خودکار chat_id روبیکا از آخرین پیام کانال
           </button>
@@ -1822,11 +1839,11 @@
   <!-- ۱۱. مودال مدیریت پروفایل و سهمیه‌ها (مشاهده مشخصات کاربری و سهمیه‌ها)        -->
   <!-- ========================================================================= -->
   <div id="profileModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="w-full max-w-md glass-panel rounded-2xl p-6 space-y-4 border border-purple-500/30 shadow-2xl">
+    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto glass-panel rounded-2xl p-6 space-y-4 border border-purple-500/30 shadow-2xl">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <h3 class="font-bold text-sm text-purple-300 flex items-center gap-2">
-          <i data-lucide="shield-check" class="w-4 h-4 text-purple-400"></i>
-          <span>اطلاعات حساب کاربری و سهمیه‌ها</span>
+          <i data-lucide="user-check" class="w-4 h-4 text-purple-400"></i>
+          <span>پروفایل کامل کاربری و مدیریت اشتراک</span>
         </h3>
         <button onclick="closeModal('profileModal')" class="text-slate-400 hover:text-white">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -1847,20 +1864,28 @@
           </div>
         </div>
 
-        <!-- کارت مشخصات ورود (فقط مشاهده با قابلیت کپی و دکمه چشم برای مشاهده رمز) -->
-        <div class="p-4 rounded-xl bg-slate-900/90 border border-white/10 space-y-3">
+        <!-- کارت مشخصات ورود و اشتراک -->
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-white/10 space-y-2.5">
           <div class="flex items-center justify-between pb-2 border-b border-white/5">
-            <span class="text-slate-400">نام کاربری:</span>
+            <span class="text-slate-400">نام کاربری (شناسه ورود):</span>
             <div class="flex items-center gap-2">
-              <span id="profileUsernameDisplay" class="font-mono text-cyan-300 font-bold ltr">AmirAli_AvexRad</span>
+              <span id="profileUsernameDisplay" class="font-mono text-cyan-300 font-bold ltr">-</span>
               <button onclick="copyToClipboard(document.getElementById('profileUsernameDisplay').innerText, 'نام کاربری کپی شد')" class="text-slate-400 hover:text-cyan-300" title="کپی نام کاربری">
                 <i data-lucide="copy" class="w-3.5 h-3.5"></i>
               </button>
             </div>
           </div>
 
+          <div class="flex items-center justify-between pb-2 border-b border-white/5">
+            <span class="text-slate-400">اشتراک فعال:</span>
+            <div class="flex items-center gap-2">
+              <span id="profilePlanNameDisplay" class="font-bold text-amber-300">-</span>
+              <span id="profileSubEndDisplay" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">-</span>
+            </div>
+          </div>
+
           <div class="flex items-center justify-between">
-            <span class="text-slate-400">رمز عبور:</span>
+            <span class="text-slate-400">رمز عبور فعلی:</span>
             <div class="flex items-center gap-2">
               <span id="profilePasswordDisplay" class="font-mono text-amber-300 ltr tracking-wider">••••••••</span>
               <button onclick="toggleProfilePasswordVisibility()" id="btnToggleProfilePassword" class="text-slate-400 hover:text-amber-300" title="نمایش / پنهان‌سازی رمز">
@@ -1873,15 +1898,38 @@
           </div>
         </div>
 
-        <!-- اخطار امنیتی عدم امکان تغییر خودسرانه رمز -->
-        <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 flex items-start gap-2 text-[11px] text-slate-400">
-          <i data-lucide="info" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
-          <span>جهت حفظ امنیت، تغییر نام کاربری و رمز عبور منحصراً از طریق پشتیبان فنی اَوِکس‌راد (@AvexRad) انجام می‌شود.</span>
+        <!-- فرم ویرایش پروفایل کامل (نام و نام خانوادگی، اطلاعات اختیاری و رمز عبور جدید) -->
+        <div class="p-3.5 rounded-xl bg-slate-900/70 border border-purple-500/20 space-y-2.5">
+          <div class="font-bold text-purple-200">ویرایش مشخصات فردی و تکمیلی:</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-300">نام و نام خانوادگی (نمایش در منو):</label>
+              <input type="text" id="profileFullNameInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white" placeholder="نام و نام خانوادگی شما">
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-300">نام کسب‌وکار / کانال (اختیاری):</label>
+              <input type="text" id="profileBusinessInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white" placeholder="مثال: گالری یا مجموعه ...">
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-300">ایمیل / جیمیل (اختیاری):</label>
+              <input type="email" id="profileEmailInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-cyan-300 ltr" placeholder="name@gmail.com">
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] text-slate-300">شماره تماس (اختیاری):</label>
+              <input type="text" id="profilePhoneInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white ltr" placeholder="0912...">
+            </div>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] text-slate-300">تغییر رمز عبور (اختیاری — خالی بگذارید اگر تغییر نمی‌کند):</label>
+            <input type="password" id="profileNewPassInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-amber-300 ltr" placeholder="رمز عبور جدید (حداقل ۴ کاراکتر)">
+          </div>
+          <button type="button" id="btnSaveUserProfile" onclick="saveUserProfileModal()" class="w-full py-2 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 text-white font-bold text-xs hover:brightness-110 transition cursor-pointer">
+            ذخیره و رمزنگاری تغییرات پروفایل
+          </button>
         </div>
 
-        <!-- اطلاعات سقف کانال‌های حساب -->
+        <!-- اطلاعات سقف کانال‌های حساب و مدیریت اشتراک -->
         <div class="space-y-2.5 pt-2 border-t border-white/10">
-          <!-- سقف کانال‌ها -->
           <div class="space-y-1">
             <div class="flex items-center justify-between text-[11px] text-slate-400">
               <span class="flex items-center gap-1.5"><i data-lucide="radio" class="w-3.5 h-3.5 text-emerald-400"></i> کانال‌های متصل:</span>
@@ -1891,14 +1939,15 @@
               <div id="profileChannelQuotaBar" class="bg-gradient-to-r from-emerald-500 to-teal-500 h-1.5 rounded-full" style="width: 0%"></div>
             </div>
           </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <a href="https://t.me/AvexRad" target="_blank" class="flex-1 py-2 px-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold text-[11px] text-center hover:bg-amber-500/25 transition">
+              ارتقا یا تمدید اشتراک (@AvexRad)
+            </a>
+            <button onclick="closeModal('profileModal')" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs transition">
+              بستن
+            </button>
+          </div>
         </div>
-
-      </div>
-
-      <div class="flex items-center justify-end pt-2">
-        <button onclick="closeModal('profileModal')" class="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition">
-          بستن پنجره
-        </button>
       </div>
     </div>
   </div>
