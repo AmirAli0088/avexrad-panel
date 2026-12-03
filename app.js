@@ -434,21 +434,16 @@ function handleLoginSubmit(event) {
       const targetClient = clientAccounts.find(c => c && typeof c.username === "string" && c.username.toLowerCase() === username.toLowerCase()) ||
                            appClients.find(c => c && typeof c.username === "string" && c.username.toLowerCase() === username.toLowerCase());
 
-      if (targetClient) {
-        if (targetClient.password === password) {
-          const clientUser = {
-            username: targetClient.username,
-            fullName: targetClient.fullName || targetClient.customerName || targetClient.username,
-            role: "client",
-            planId: targetClient.planId || "basic"
-          };
-          loginSuccess(clientUser, true);
-          ensureGasSessionToken(targetClient.username, password);
-          return;
-        } else {
-          showLoginError(`رمز عبور وارد شده برای حساب «@${targetClient.username}» اشتباه است.`, "password");
-          return;
-        }
+      if (targetClient && targetClient.password === password) {
+        const clientUser = {
+          username: targetClient.username,
+          fullName: targetClient.fullName || targetClient.customerName || targetClient.username,
+          role: "client",
+          planId: targetClient.planId || "basic"
+        };
+        loginSuccess(clientUser, true);
+        ensureGasSessionToken(targetClient.username, password);
+        return;
       }
 
       // ۵. استعلام از دیتابیس ابری گوگل شیت (برای اکانت‌هایی که در دستگاه/مرورگر دیگر ساخته شده‌اند)
