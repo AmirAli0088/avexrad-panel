@@ -1409,6 +1409,12 @@ function selectModalPlatform(plat) {
   const targetLabel = document.getElementById("modalChannelTargetLabel");
   const targetInput = document.getElementById("modalChannelTarget");
 
+  const rubFindBtn = document.getElementById("btnRubikaFindChatId");
+  if (rubFindBtn) {
+    if (plat === "rubika") rubFindBtn.classList.remove("hidden");
+    else rubFindBtn.classList.add("hidden");
+  }
+
   if (plat === "telegram") {
     if (guidanceTitle) guidanceTitle.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5 text-cyan-400"></i><span>راهنمای اتصال تلگرام:</span>`;
     if (guidanceText) guidanceText.textContent = "توکن ربات را از @BotFather دریافت کرده و ربات را در کانال ادمین با دسترسی ارسال پیام (Post Messages) کنید.";
@@ -1425,7 +1431,7 @@ function selectModalPlatform(plat) {
     if (targetInput) targetInput.placeholder = "@channel_name یا شناسه عددی";
   } else if (plat === "rubika") {
     if (guidanceTitle) guidanceTitle.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5 text-purple-400"></i><span>راهنمای گام‌به‌گام اتصال روبیکا (Bot API v3):</span>`;
-    if (guidanceText) guidanceText.innerHTML = "۱) در روبیکا به <b>@BotFather</b> پیام بدهید و توکن ربات بسازید.<br>۲) ربات را در کانال روبیکا <b>ادمین با دسترسی ارسال پیام</b> کنید.<br>۳) در کادر پایین حتماً <b>chat_id واقعی کانال (شروع‌شده با c0...)</b> را وارد کنید (ارسال به @username در روبیکا پشتیبانی نمی‌شود).";
+    if (guidanceText) guidanceText.innerHTML = "۱) در روبیکا به <b>@BotFather</b> پیام بدهید و توکن ربات بسازید.<br>۲) ربات را در کانال روبیکا <b>ادمین با دسترسی ارسال پیام</b> کنید و یک پیام کوتاه در کانال بفرستید.<br>۳) در کادر پایین حتماً <b>chat_id واقعی کانال (شروع‌شده با c0...)</b> را وارد کنید.<br>💡 <b>روش دریافت خودکار:</b> بعد از وارد کردن توکن، دکمه <b>«استخراج خودکار chat_id روبیکا»</b> زیر کادر را بزنید (یا با پایتون از <code class='text-purple-300'>POST https://botapi.rubika.ir/v3/TOKEN/getUpdates</code> استخراج کنید).";
     if (tokenLabel) tokenLabel.innerHTML = `<span>توکن ربات روبیکا (Bot API v3 Token):</span><span class="text-[11px] text-purple-400">ذخیره با رمزنگاری ابری</span>`;
     if (tokenInput) tokenInput.placeholder = "توکن دریافتی از @BotFather روبیکا...";
     if (targetLabel) targetLabel.textContent = "شناسه chat_id کانال روبیکا (شروع با c0...):";
@@ -1578,6 +1584,36 @@ async function runLiveHealthCheck() {
   }
 }
 
+async function findRubikaChatIdAuto() {
+  const token = document.getElementById("modalBotToken").value.trim();
+  const targetInput = document.getElementById("modalChannelTarget");
+  const btn = document.getElementById("btnRubikaFindChatId");
+  if (!token) {
+    alert("لطفاً ابتدا توکن ربات روبیکا را وارد کنید.");
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ در حال دریافت chat_id از روبیکا...";
+  }
+  try {
+    const res = await callGasApi("bot/rubika_get_updates", { bot_token: token });
+    if (res && res.ok && res.recommended_chat_id) {
+      if (targetInput) targetInput.value = res.recommended_chat_id;
+      alert(`✅ شناسه کانال روبیکا پیدا شد و در کادر قرار گرفت:\n${res.recommended_chat_id}`);
+    } else if (res && res.sessionExpired) {
+      alert("⚠️ نسخه جدید فایل بک‌اند (AvexRad_Full_WebApp_Code.js) هنوز روی Google Apps Script منتشر (Deploy) نشده است.");
+    } else {
+      alert((res && res.error) || "آپدیتی از کانال یافت نشد. یک پیام در کانال بفرستید و دوباره امتحان کنید.");
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔍 استخراج خودکار chat_id روبیکا از آخرین پیام کانال";
+    }
+  }
+}
+
 async function runTestSendAndDelete() {
   const token = document.getElementById("modalBotToken").value.trim();
   const target = document.getElementById("modalChannelTarget").value.trim();
@@ -1594,16 +1630,50 @@ async function runTestSendAndDelete() {
   if (window.lucide) lucide.createIcons();
 
   try {
-    const res = await callGasApi("bot/test_send_and_delete", {
+    let res = await callGasApi("bot/test_send_and_delete", {
       platform: selectedModalPlatform,
       bot_token: token,
       channel_target: target
     });
+
+    // اگر نسخه جدید GAS هنوز Deploy نشده بود و پلتفرم تلگرام است، تست مستقیم در مرورگر انجام شود
+    if ((!res || res.sessionExpired) && selectedModalPlatform === "telegram") {
+      try {
+        const sRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: target, text: "🧪 تست اتصال پنل اَوِکس راد (این پیام بلافاصله حذف می‌شود)" })
+        });
+        const sJson = await sRes.json();
+        if (sJson.ok && sJson.result) {
+          const dRes = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/deleteMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chat_id: target, message_id: sJson.result.message_id })
+          });
+          const dJson = await dRes.json();
+          res = {
+            ok: true,
+            statusMessage: dJson.ok
+              ? "✅ تست ارسال واقعی تلگرام موفق بود و پیام تستی بلافاصله حذف شد!"
+              : "✅ تست ارسال واقعی تلگرام موفق بود."
+          };
+        } else {
+          res = { ok: false, error: sJson.description || "خطای تلگرام", guidance: "توکن، عضویت ربات و دسترسی ادمین Post Messages را بررسی کنید." };
+        }
+      } catch (tgDirectErr) {}
+    }
+
     if (box) box.classList.remove("hidden");
     if (res && res.ok) {
       if (box) {
         box.className = "p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] space-y-1 leading-relaxed";
         box.innerHTML = `<div class="font-bold">${res.statusMessage}</div>`;
+      }
+    } else if (res && res.sessionExpired) {
+      if (box) {
+        box.className = "p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-[11px] space-y-1.5 leading-relaxed";
+        box.innerHTML = `<div class="font-bold text-amber-300">⚠️ نسخه جدید کد بک‌اند (AvexRad_Full_WebApp_Code.js) هنوز روی Google Apps Script منتشر (Deploy) نشده است!</div><div>لطفاً فایل <b>AvexRad_Full_WebApp_Code.js</b> را در Google Apps Script جایگذاری و از بخش <b>Deploy → Manage deployments → New version</b> منتشر کنید تا تست ارسال و رله ایتا/روبیکا فعال شوند.</div>`;
       }
     } else {
       const errText = (res && res.error) || "عدم پاسخ از سرور رله.";
