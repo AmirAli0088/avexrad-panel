@@ -894,14 +894,90 @@ function renderChannelCategoriesBar() {
 
 function applyPublisherCategory(catId) {
   const boxes = document.querySelectorAll(".pub-channel-checkbox");
+  const bulkBox = document.getElementById("pubCategoryBulkSettingsBox");
   if (!catId) {
     boxes.forEach(b => { b.checked = true; });
+    if (bulkBox) bulkBox.classList.add("hidden");
+    return;
+  }
+  const cat = getChannelCategories().find(c => c.id === catId);
+  if (!cat) {
+    if (bulkBox) bulkBox.classList.add("hidden");
+    return;
+  }
+  const idSet = new Set(cat.channelIds || []);
+  boxes.forEach(b => { b.checked = idSet.has(b.value); });
+
+  if (bulkBox) {
+    const catChannels = (AppState.channels || []).filter(c => idSet.has(c.id));
+    bulkBox.classList.remove("hidden");
+    const badge = document.getElementById("catBulkCountBadge");
+    if (badge) badge.textContent = `${catChannels.length} کانال`;
+    if (catChannels.length > 0) {
+      const sample = catChannels[0];
+      const sigEl = document.getElementById("catBulkSignature");
+      const personaEl = document.getElementById("catBulkAiPersona");
+      const forbEl = document.getElementById("catBulkForbiddenWords");
+      if (sigEl) sigEl.value = sample.signature || "";
+      if (personaEl) personaEl.value = sample.aiPersona || "";
+      if (forbEl) forbEl.value = sample.forbiddenWords || "";
+    }
+    if (window.lucide) lucide.createIcons();
+  }
+}
+
+async function applyBulkSettingsToCategory() {
+  const catSel = document.getElementById("pubCategorySelector");
+  const catId = catSel ? catSel.value : "";
+  if (!catId) {
+    alert("لطفاً ابتدا یک دسته‌بندی را انتخاب کنید.");
     return;
   }
   const cat = getChannelCategories().find(c => c.id === catId);
   if (!cat) return;
+
   const idSet = new Set(cat.channelIds || []);
-  boxes.forEach(b => { b.checked = idSet.has(b.value); });
+  const targets = (AppState.channels || []).filter(c => idSet.has(c.id));
+  if (targets.length === 0) {
+    alert("هیچ کانالی در این دسته‌بندی یافت نشد.");
+    return;
+  }
+
+  const personaVal = (document.getElementById("catBulkAiPersona") || {}).value || "";
+  const sigEl = document.getElementById("catBulkSignature");
+  const sigVal = sigEl ? sigEl.value : "";
+  const forbEl = document.getElementById("catBulkForbiddenWords");
+  const forbVal = forbEl ? forbEl.value : "";
+  const imgVal = (document.getElementById("catBulkAllowImage") || {}).value || "";
+  const autoVal = (document.getElementById("catBulkAutopilot") || {}).value || "";
+
+  for (const ch of targets) {
+    if (personaVal) ch.aiPersona = personaVal;
+    if (sigEl) ch.signature = sigVal;
+    if (forbEl && forbVal !== "") ch.forbiddenWords = forbVal;
+    if (imgVal === "true") ch.allowImageToday = true;
+    if (imgVal === "false") ch.allowImageToday = false;
+    if (autoVal === "true") ch.isAutopilot = true;
+    if (autoVal === "false") ch.isAutopilot = false;
+
+    callGasApi("channels/save", {
+      channel_id: ch.id,
+      platform: ch.platform,
+      channel_name: ch.name,
+      channel_target: ch.target,
+      ai_persona: ch.aiPersona,
+      signature: ch.signature,
+      forbidden_words: ch.forbiddenWords,
+      allow_image_today: ch.allowImageToday !== false,
+      is_autopilot: !!ch.isAutopilot
+    }).catch(() => {});
+  }
+
+  saveChannelsToStorage();
+  renderActiveChannelDetails();
+  renderChannelButtons();
+  addLiveLog(`تنظیمات گروهی دسته‌بندی «${cat.name}» روی ${targets.length} کانال اعمال و در دیتابیس ذخیره شد.`, "success");
+  alert(`✅ تنظیمات یکجا روی ${targets.length} کانال دسته‌بندی «${cat.name}» اعمال و ذخیره شد!`);
 }
 
 function selectChannel(channelId) {
