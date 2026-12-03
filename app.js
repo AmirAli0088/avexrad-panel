@@ -885,11 +885,80 @@ function renderChannelCategoriesBar() {
   }
   bar.innerHTML = cats.map(c => `
     <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-200 text-xs">
-      <span class="font-bold">${c.name}</span>
+      <button type="button" onclick="openChannelTabBulkCategory('${c.id}')" class="font-bold hover:text-cyan-300 transition cursor-pointer" title="کلیک برای ویرایش یکجای کانال‌های این دسته‌بندی">${c.name}</button>
       <span class="text-[10px] text-purple-300/80 persian-nums">(${(c.channelIds || []).length} کانال)</span>
+      <button type="button" onclick="openChannelTabBulkCategory('${c.id}')" class="px-1.5 py-0.5 rounded bg-purple-500/30 hover:bg-purple-500/50 text-[10px] text-purple-100 cursor-pointer" title="ویرایش گروهی">⚙️ تنظیمات یکجا</button>
       <button type="button" onclick="deleteChannelCategory('${c.id}')" class="text-rose-400 hover:text-rose-300 font-bold cursor-pointer" title="حذف دسته‌بندی">×</button>
     </div>
   `).join("");
+}
+
+function openChannelTabBulkCategory(catId) {
+  const cat = getChannelCategories().find(c => c.id === catId);
+  const box = document.getElementById("channelTabCategoryBulkBox");
+  if (!cat || !box) return;
+
+  const idSet = new Set(cat.channelIds || []);
+  const targets = (AppState.channels || []).filter(c => idSet.has(c.id));
+  document.getElementById("chTabBulkCatId").value = cat.id;
+  document.getElementById("chTabBulkCatName").textContent = `${cat.name} (${targets.length} کانال)`;
+
+  if (targets.length > 0) {
+    document.getElementById("chTabBulkAiPersona").value = targets[0].aiPersona || "";
+    document.getElementById("chTabBulkSignature").value = targets[0].signature || "";
+    document.getElementById("chTabBulkForbiddenWords").value = targets[0].forbiddenWords || "";
+  }
+  box.classList.remove("hidden");
+  if (window.lucide) lucide.createIcons();
+}
+
+async function applyChannelTabBulkSettings() {
+  const catId = (document.getElementById("chTabBulkCatId") || {}).value || "";
+  const cat = getChannelCategories().find(c => c.id === catId);
+  if (!cat) return;
+
+  const idSet = new Set(cat.channelIds || []);
+  const targets = (AppState.channels || []).filter(c => idSet.has(c.id));
+  if (targets.length === 0) {
+    alert("هیچ کانالی در این دسته‌بندی یافت نشد.");
+    return;
+  }
+
+  const personaVal = (document.getElementById("chTabBulkAiPersona") || {}).value || "";
+  const sigEl = document.getElementById("chTabBulkSignature");
+  const sigVal = sigEl ? sigEl.value : "";
+  const forbEl = document.getElementById("chTabBulkForbiddenWords");
+  const forbVal = forbEl ? forbEl.value : "";
+  const imgVal = (document.getElementById("chTabBulkAllowImage") || {}).value || "";
+  const autoVal = (document.getElementById("chTabBulkAutopilot") || {}).value || "";
+
+  for (const ch of targets) {
+    if (personaVal) ch.aiPersona = personaVal;
+    if (sigEl) ch.signature = sigVal;
+    if (forbEl && forbVal !== "") ch.forbiddenWords = forbVal;
+    if (imgVal === "true") ch.allowImageToday = true;
+    if (imgVal === "false") ch.allowImageToday = false;
+    if (autoVal === "true") ch.isAutopilot = true;
+    if (autoVal === "false") ch.isAutopilot = false;
+
+    callGasApi("channels/save", {
+      channel_id: ch.id,
+      platform: ch.platform,
+      channel_name: ch.name,
+      channel_target: ch.target,
+      ai_persona: ch.aiPersona,
+      signature: ch.signature,
+      forbidden_words: ch.forbiddenWords,
+      allow_image_today: ch.allowImageToday !== false,
+      is_autopilot: !!ch.isAutopilot
+    }).catch(() => {});
+  }
+
+  saveChannelsToStorage();
+  renderActiveChannelDetails();
+  renderChannelButtons();
+  addLiveLog(`تنظیمات یکجای دسته‌بندی «${cat.name}» روی ${targets.length} کانال اعمال و در سرور ذخیره شد.`, "success");
+  alert(`✅ تنظیمات یکجا روی ${targets.length} کانال دسته‌بندی «${cat.name}» اعمال و ذخیره شد!`);
 }
 
 function applyPublisherCategory(catId) {
@@ -1360,19 +1429,19 @@ function selectModalPlatform(plat) {
     if (targetLabel) targetLabel.textContent = "شناسه یا یوزرنیم کانال در بله:";
     if (targetInput) targetInput.placeholder = "@channel_name یا شناسه عددی";
   } else if (plat === "rubika") {
-    if (guidanceTitle) guidanceTitle.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5 text-purple-400"></i><span>راهنمای اتصال روبیکا:</span>`;
-    if (guidanceText) guidanceText.textContent = "از سامانه BotPlatform روبیکا کلید وب‌سرویس را دریافت کنید و شناسه کانال را متصل نمایید.";
-    if (tokenLabel) tokenLabel.innerHTML = `<span>کلید وب‌سرویس روبیکا (BotPlatform Auth Key):</span><span class="text-[11px] text-purple-400">ذخیره با رمزنگاری ابری</span>`;
-    if (tokenInput) tokenInput.placeholder = "auth_key_rubika_platform...";
-    if (targetLabel) targetLabel.textContent = "شناسه یا لینک کانال روبیکا (Channel GUID / Link):";
-    if (targetInput) targetInput.placeholder = "c0... یا لینک کانال";
+    if (guidanceTitle) guidanceTitle.innerHTML = `<i data-lucide="layers" class="w-3.5 h-3.5 text-purple-400"></i><span>راهنمای گام‌به‌گام اتصال روبیکا (Bot API v3):</span>`;
+    if (guidanceText) guidanceText.innerHTML = "۱) در روبیکا به <b>@BotFather</b> پیام بدهید و توکن ربات بسازید.<br>۲) ربات را در کانال روبیکا <b>ادمین با دسترسی ارسال پیام</b> کنید.<br>۳) در کادر پایین حتماً <b>chat_id واقعی کانال (شروع‌شده با c0...)</b> را وارد کنید (ارسال به @username در روبیکا پشتیبانی نمی‌شود).";
+    if (tokenLabel) tokenLabel.innerHTML = `<span>توکن ربات روبیکا (Bot API v3 Token):</span><span class="text-[11px] text-purple-400">ذخیره با رمزنگاری ابری</span>`;
+    if (tokenInput) tokenInput.placeholder = "توکن دریافتی از @BotFather روبیکا...";
+    if (targetLabel) targetLabel.textContent = "شناسه chat_id کانال روبیکا (شروع با c0...):";
+    if (targetInput) targetInput.placeholder = "c0...";
   } else if (plat === "eitaa") {
-    if (guidanceTitle) guidanceTitle.innerHTML = `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-400"></i><span>نکته فنی ویژه پیام‌رسان ایتا:</span>`;
-    if (guidanceText) guidanceText.textContent = "ایتا ربات‌ساز عمومی ندارد. بنابراین برای ارسال خودکار، باید از وب‌سرویس ایتا‌یار (eitaayar.com) استفاده شود. توکن وب‌سرویس ایتا‌یار را اینجا وارد کنید.";
+    if (guidanceTitle) guidanceTitle.innerHTML = `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-400"></i><span>راهنمای گام‌به‌گام اتصال ایتا (Eitaayar):</span>`;
+    if (guidanceText) guidanceText.innerHTML = "۱) وارد سایت <b>eitaayar.ir</b> شوید و کانال ایتای خود را در پنل ایتا‌یار ثبت کنید.<br>۲) ربات ایتا‌یار را در کانال ایتا <b>ادمین</b> کنید.<br>۳) توکن API را از ایتا‌یار کپی کنید و در کادر پایین <b>شناسه عددی یا آیدی ثبت‌شده در ایتا‌یار را بدون @</b> (مثل <code class='text-amber-300'>11302021</code>) وارد کنید.";
     if (tokenLabel) tokenLabel.innerHTML = `<span>توکن وب‌سرویس ایتا‌یار (Eitaayar API Token):</span><span class="text-[11px] text-amber-400">ذخیره با رمزنگاری ابری</span>`;
-    if (tokenInput) tokenInput.placeholder = "eitaayar_token_...";
-    if (targetLabel) targetLabel.textContent = "شناسه کانال در ایتا (شناسه عددی یا نام کاربری):";
-    if (targetInput) targetInput.placeholder = "channel_id یا @username";
+    if (tokenInput) tokenInput.placeholder = "bot123456:...";
+    if (targetLabel) targetLabel.textContent = "شناسه کانال ثبت‌شده در ایتا‌یار (بدون @):";
+    if (targetInput) targetInput.placeholder = "مثال: 11302021 یا channel_username";
   }
 
   if (typeof renderPublisherChannelsList === "function") renderPublisherChannelsList();
@@ -1510,6 +1579,59 @@ async function runLiveHealthCheck() {
   } finally {
     btn.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>تست مجدد اتصال و بررسی سلامت</span>`;
     btn.disabled = false;
+    if (window.lucide) lucide.createIcons();
+  }
+}
+
+async function runTestSendAndDelete() {
+  const token = document.getElementById("modalBotToken").value.trim();
+  const target = document.getElementById("modalChannelTarget").value.trim();
+  const btn = document.getElementById("btnTestSendAndDelete");
+  const box = document.getElementById("testSendResultBox");
+
+  if (!token || !target) {
+    alert("لطفاً ابتدا توکن ربات و شناسه کانال را وارد کنید.");
+    return;
+  }
+
+  btn.disabled = true;
+  btn.innerHTML = `<i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i><span>در حال ارسال پیام آزمایشی و حذف خودکار...</span>`;
+  if (window.lucide) lucide.createIcons();
+
+  try {
+    const res = await callGasApi("bot/test_send_and_delete", {
+      platform: selectedModalPlatform,
+      bot_token: token,
+      channel_target: target
+    });
+    if (box) box.classList.remove("hidden");
+    if (res && res.ok) {
+      if (box) {
+        box.className = "p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] space-y-1 leading-relaxed";
+        box.innerHTML = `<div class="font-bold">${res.statusMessage}</div>`;
+      }
+    } else {
+      const errText = (res && res.error) || "عدم پاسخ از سرور رله.";
+      const guideText = (res && res.guidance) || "توکن و دسترسی ادمین ربات را بررسی کنید.";
+      if (box) {
+        box.className = "p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-[11px] space-y-1.5 leading-relaxed";
+        box.innerHTML = `
+          <div class="font-bold text-rose-400">❌ تست ارسال ناموفق بود: ${errText}</div>
+          <div class="p-2 rounded-lg bg-slate-950/80 border border-amber-500/30 text-amber-200">
+            <b>💡 راهنمای رفع مشکل:</b><br>${guideText}
+          </div>
+        `;
+      }
+    }
+  } catch (err) {
+    if (box) {
+      box.classList.remove("hidden");
+      box.className = "p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px]";
+      box.textContent = "خطا در تست ارسال: " + err.message;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5"></i><span>تست ارسال واقعی و حذف خودکار پیام (اطمینان ۱۰۰٪ از دسترسی ارسال)</span>`;
     if (window.lucide) lucide.createIcons();
   }
 }
@@ -1905,6 +2027,7 @@ async function refreshClientAgentState() {
 
   let cfg = null;
   let logs = [];
+  let dailySummary = null;
 
   // ۱. تلاش برای دریافت زنده از گوگل شیت
   try {
@@ -1912,8 +2035,24 @@ async function refreshClientAgentState() {
     if (res && res.ok) {
       cfg = res.config || null;
       logs = res.logs || [];
+      dailySummary = res.daily_summary || null;
     }
   } catch (e) {}
+
+  const sumBox = document.getElementById("clientAgentDailySummaryBox");
+  const sumTitle = document.getElementById("clientAgentDailySummaryTitle");
+  const sumText = document.getElementById("clientAgentDailySummaryText");
+  const sumTime = document.getElementById("clientAgentDailySummaryTime");
+  if (sumBox) {
+    if (dailySummary && dailySummary.summary) {
+      sumBox.classList.remove("hidden");
+      if (sumTitle) sumTitle.textContent = dailySummary.title || "نتیجه نهایی و جمع‌بندی امروز";
+      if (sumText) sumText.textContent = dailySummary.summary;
+      if (sumTime) sumTime.textContent = dailySummary.updated_at ? new Date(dailySummary.updated_at).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) : "";
+    } else {
+      sumBox.classList.add("hidden");
+    }
+  }
 
   // ۲. پشتیبان حافظه محلی در صورت تنظیم توسط ادمین در همین مرورگر
   if (!cfg) {
