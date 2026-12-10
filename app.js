@@ -558,6 +558,9 @@ function loginSuccess(user, notify = true) {
   initAgentAndPublisherView();
   loadGlobalAdBanner();
   syncChannelsFromGasBackend();
+  if (typeof renderScheduledPostsTable === "function") renderScheduledPostsTable();
+  if (typeof renderSavedDraftTemplates === "function") renderSavedDraftTemplates();
+  if (typeof updatePublisherLivePreview === "function") updatePublisherLivePreview();
   if (user.role === "super_admin" || user.planId === "super_admin") {
     syncAdminCloudData();
   }
@@ -1409,14 +1412,97 @@ function resetChannelModalTestResults() {
   const hcMsg = document.getElementById("healthCheckMessage");
   const tsBox = document.getElementById("testSendResultBox");
   const btnHc = document.getElementById("btnRunHealthCheck");
+  const autoBox = document.getElementById("wizardTokenAutoStatus");
+  const rubDisc = document.getElementById("rubikaDiscoveredChannels");
   if (hcBox) hcBox.classList.add("hidden");
   if (hcItems) hcItems.innerHTML = "";
   if (hcMsg) { hcMsg.textContent = ""; hcMsg.className = "p-2 rounded-lg text-[11px] leading-relaxed"; }
   if (tsBox) { tsBox.classList.add("hidden"); tsBox.innerHTML = ""; }
+  if (autoBox) { autoBox.classList.add("hidden"); autoBox.textContent = ""; }
+  if (rubDisc) { rubDisc.classList.add("hidden"); rubDisc.innerHTML = ""; }
   if (btnHc && !btnHc.disabled) {
-    btnHc.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>تست اتصال و بررسی سلامت خودکار (One-Click Health Check)</span>`;
+    btnHc.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>تست اتصال و بررسی سلامت ربات</span>`;
   }
   if (window.lucide) lucide.createIcons();
+}
+
+function setChannelWizardStep(step) {
+  [1, 2, 3].forEach(s => {
+    const pane = document.getElementById("chWizardStep" + s);
+    const tab = document.getElementById("wizStepTab" + s);
+    if (pane) pane.classList.toggle("hidden", s !== step);
+    if (tab) {
+      tab.className = (s === step)
+        ? "py-2 px-2 rounded-xl border border-sky-400 bg-sky-500/20 text-sky-300 cursor-pointer"
+        : "py-2 px-2 rounded-xl border border-white/10 bg-slate-900 text-slate-400 cursor-pointer";
+    }
+  });
+  if (step === 3) {
+    const nameEl = document.getElementById("modalChannelName");
+    const targetEl = document.getElementById("modalChannelTarget");
+    const sName = document.getElementById("wizSummaryName");
+    const sTarget = document.getElementById("wizSummaryTarget");
+    const sPlat = document.getElementById("wizSummaryPlatform");
+    if (sName) sName.textContent = (nameEl && nameEl.value.trim()) || "کانال جدید";
+    if (sTarget) sTarget.textContent = (targetEl && targetEl.value.trim()) || "شناسه وارد نشده";
+    if (sPlat) sPlat.textContent = selectedModalPlatform || "telegram";
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+async function autoVerifyWizardToken() {
+  const token = (document.getElementById("modalBotToken") || {}).value.trim();
+  const statusEl = document.getElementById("wizardTokenAutoStatus");
+  const nameIn = document.getElementById("modalChannelName");
+  const btn = document.getElementById("btnAutoVerifyBotToken");
+  if (!token) {
+    alert("لطفاً ابتدا توکن ربات را وارد کنید.");
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ بررسی..."; }
+  try {
+    let botName = "";
+    let ok = false;
+    let errMsg = "";
+    const res = await callGasApi("bot/test_connection", {
+      platform: selectedModalPlatform,
+      bot_token: token,
+      channel_target: ""
+    });
+    if (res && res.result && res.result.botValid) {
+      ok = true;
+      const bi = res.result.botInfo || {};
+      botName = bi.first_name || bi.bot_title || bi.username || "ربات تاییدشده";
+    } else if ((!res || !res.result) && selectedModalPlatform === "telegram") {
+      try {
+        const me = await (await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getMe`)).json();
+        if (me && me.ok && me.result) {
+          ok = true;
+          botName = me.result.first_name || me.result.username || "ربات تلگرام";
+        } else {
+          errMsg = (me && me.description) || "توکن نامعتبر است.";
+        }
+      } catch (e) {}
+    } else if (res && res.result) {
+      errMsg = res.result.statusMessage || "توکن نامعتبر است.";
+    }
+
+    if (statusEl) {
+      statusEl.classList.remove("hidden");
+      if (ok) {
+        statusEl.className = "text-[11px] p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300";
+        statusEl.textContent = `✅ توکن تایید شد (${botName})`;
+        if (nameIn && !nameIn.value.trim()) {
+          nameIn.value = botName;
+        }
+      } else {
+        statusEl.className = "text-[11px] p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300";
+        statusEl.textContent = `❌ ${errMsg || "توکن تایید نشد؛ لطفاً بررسی کنید."}`;
+      }
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "بررسی توکن"; }
+  }
 }
 
 function openAddChannelModal() {
@@ -1429,12 +1515,13 @@ function openAddChannelModal() {
   const editEl = document.getElementById("modalEditingChannelId");
   if (editEl) editEl.value = "";
   const titleEl = document.getElementById("channelModalTitle");
-  if (titleEl) titleEl.textContent = "اتصال و تست هوشمند ربات و کانال";
+  if (titleEl) titleEl.textContent = "اتصال آسان کانال (ویزارد ۳ مرحله‌ای)";
   document.getElementById("modalChannelName").value = "";
   document.getElementById("modalBotToken").value = "";
   document.getElementById("modalChannelTarget").value = "";
   resetChannelModalTestResults();
   selectModalPlatform("telegram");
+  setChannelWizardStep(1);
   openModal("channelModal");
 }
 
@@ -1457,6 +1544,7 @@ function openEditActiveChannelModal() {
   selectModalPlatform(ch.platform || "telegram");
   const tokIn = document.getElementById("modalBotToken");
   if (tokIn) tokIn.placeholder = "خالی بگذارید اگر تغییر نمی‌کند (توکن رمزنگاری‌شده در سرور محفوظ است)";
+  setChannelWizardStep(2);
   openModal("channelModal");
 }
 
@@ -1663,28 +1751,37 @@ async function findRubikaChatIdAuto() {
   const token = document.getElementById("modalBotToken").value.trim();
   const targetInput = document.getElementById("modalChannelTarget");
   const btn = document.getElementById("btnRubikaFindChatId");
+  const discWrap = document.getElementById("rubikaDiscoveredChannels");
   if (!token) {
     alert("لطفاً ابتدا توکن ربات روبیکا را وارد کنید.");
     return;
   }
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ در حال دریافت chat_id از روبیکا...";
+    btn.textContent = "⏳ در حال دریافت لیست کانال‌ها از روبیکا...";
   }
   try {
     const res = await callGasApi("bot/rubika_get_updates", { bot_token: token });
-    if (res && res.ok && res.recommended_chat_id) {
+    if (res && res.ok && Array.isArray(res.chat_ids) && res.chat_ids.length > 0) {
       if (targetInput) targetInput.value = res.recommended_chat_id;
-      alert(`✅ شناسه کانال روبیکا پیدا شد و در کادر قرار گرفت:\n${res.recommended_chat_id}`);
+      if (discWrap) {
+        discWrap.classList.remove("hidden");
+        discWrap.innerHTML = res.chat_ids.map(cid => `
+          <button type="button" onclick="document.getElementById('modalChannelTarget').value='${cid}'; resetChannelModalTestResults();" class="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/35 border border-purple-500/40 text-purple-200 font-mono text-[10px] cursor-pointer">
+            انتخاب: ${cid}
+          </button>
+        `).join("");
+      }
+      alert(`✅ ${res.chat_ids.length} شناسه کانال روبیکا یافت شد و جدیدترین آن در کادر قرار گرفت:\n${res.recommended_chat_id}`);
     } else if (res && res.sessionExpired) {
       alert("⚠️ نسخه جدید فایل بک‌اند (AvexRad_Full_WebApp_Code.js) هنوز روی Google Apps Script منتشر (Deploy) نشده است.");
     } else {
-      alert((res && res.error) || "آپدیتی از کانال یافت نشد. یک پیام در کانال بفرستید و دوباره امتحان کنید.");
+      alert((res && res.error) || "آپدیتی از کانال یافت نشد. ربات را در کانال ادمین کنید، یک پیام آزمایشی در کانال بفرستید و دوباره کلیک کنید.");
     }
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "🔍 استخراج خودکار chat_id روبیکا از آخرین پیام کانال";
+      btn.textContent = "🔍 دریافت لیست کانال‌های روبیکا با ۱ کلیک (بدون کد)";
     }
   }
 }
@@ -2066,7 +2163,7 @@ async function publishMultiChannelZeroStorage() {
               body: JSON.stringify({ chat_id: ch.target, text: fullCaption })
             });
             const d = await res.json();
-            if (d.ok) successCount++; else errors.push(`${ch.name}: ${d.description}`);
+            if (d.ok) { successCount++; ch.sentPostsCount = (ch.sentPostsCount || 0) + 1; } else errors.push(`${ch.name}: ${d.description}`);
           } else {
             const fd = new FormData();
             fd.append("chat_id", ch.target);
@@ -2078,7 +2175,7 @@ async function publishMultiChannelZeroStorage() {
               body: fd
             });
             const d = await res.json();
-            if (d.ok) successCount++; else errors.push(`${ch.name}: ${d.description}`);
+            if (d.ok) { successCount++; ch.sentPostsCount = (ch.sentPostsCount || 0) + 1; } else errors.push(`${ch.name}: ${d.description}`);
           }
         } else {
           // بله، ایتا، روبیکا و کانال‌های رسمی مدیریت‌شده در سرور از طریق رله امن GAS
@@ -2098,6 +2195,7 @@ async function publishMultiChannelZeroStorage() {
           });
           if (relayRes && relayRes.ok) {
             successCount++;
+            ch.sentPostsCount = (ch.sentPostsCount || 0) + 1;
           } else {
             errors.push(`${ch.name}: ${(relayRes && (relayRes.description || relayRes.error)) || "عدم پاسخ سرور رله"}`);
           }
@@ -2112,6 +2210,8 @@ async function publishMultiChannelZeroStorage() {
     clearPublisherFile();
 
     if (successCount > 0) {
+      saveChannelsToStorage();
+      renderLiveDatesAndAnalytics();
       addLiveLog(`✅ محتوا همزمان در ${successCount} کانال منتشر شد و فایل موقت بلافاصله از حافظه پاک گردید.`, "success");
     }
     if (errors.length > 0) {
@@ -3059,16 +3159,127 @@ function filterHelpFaq() {
   });
 }
 
-function renderScheduledPostsTable() {
+async function renderScheduledPostsTable() {
   const tbody = document.getElementById("scheduledPostsTableBody");
   if (!tbody) return;
-  tbody.innerHTML = `
-    <tr>
-      <td colspan="6" class="py-8 text-center text-slate-500 text-xs">
-        هیچ پست زمان‌بندی‌شده‌ای در صف انتشار وجود ندارد.
-      </td>
-    </tr>
-  `;
+
+  let posts = [];
+  try {
+    const res = await callGasApi("scheduler/list", {});
+    if (res && res.ok && Array.isArray(res.posts)) {
+      posts = res.posts;
+    }
+  } catch (e) {}
+
+  if (posts.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="py-8 text-center text-slate-500 text-xs">
+          هنوز پستی در صف زمان‌بندی ابری ثبت نشده است. از دکمه «افزودن پست به صف» استفاده کنید.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = posts.map(p => {
+    const stBadge = p.status === "sent"
+      ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">ارسال‌شده ✅</span>`
+      : (p.status === "failed"
+          ? `<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 text-[10px] font-bold" title="${p.result_note || ''}">خطا ❌</span>`
+          : `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">در انتظار ⏳</span>`);
+    const dateStr = p.run_at ? new Date(p.run_at).toLocaleString("fa-IR") : "-";
+    return `
+      <tr class="hover:bg-slate-800/40 transition border-b border-white/5">
+        <td class="py-2.5 px-3 font-bold text-white whitespace-nowrap">${p.channel_name || p.channel_target || "-"} <span class="text-[10px] text-slate-400">(${p.platform})</span></td>
+        <td class="py-2.5 px-3 text-slate-300 max-w-xs truncate">${p.caption || ""}</td>
+        <td class="py-2.5 px-3 text-slate-400">متن + امضا</td>
+        <td class="py-2.5 px-3 text-sky-300 persian-nums whitespace-nowrap">${dateStr}</td>
+        <td class="py-2.5 px-3 whitespace-nowrap">${stBadge}</td>
+        <td class="py-2.5 px-3 text-left whitespace-nowrap">
+          <button type="button" onclick="deleteScheduledPost('${p.schedule_id}')" class="p-1 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition" title="حذف از صف">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+  if (window.lucide) lucide.createIcons();
+}
+
+function openNewPostModal() {
+  if (!AppState.channels || AppState.channels.length === 0) {
+    alert("ابتدا حداقل یک کانال متصل کنید.");
+    return;
+  }
+  const sel = document.getElementById("schTargetChannelSelect");
+  if (sel) {
+    sel.innerHTML = AppState.channels.map(c => `<option value="${c.id}">${c.name} (${c.platform})</option>`).join("");
+  }
+  const dt = document.getElementById("schDateTimeInput");
+  if (dt) {
+    const plus1h = new Date(Date.now() + 3600000);
+    const localIso = new Date(plus1h.getTime() - plus1h.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    dt.value = localIso;
+  }
+  const cap = document.getElementById("schCaptionInput");
+  if (cap) cap.value = "";
+  openModal("schedulePostModal");
+}
+
+async function submitScheduledPost() {
+  const sel = document.getElementById("schTargetChannelSelect");
+  const dt = document.getElementById("schDateTimeInput");
+  const cap = document.getElementById("schCaptionInput");
+  const btn = document.getElementById("btnSaveScheduledPost");
+  const chId = sel ? sel.value : "";
+  const runAtLocal = dt ? dt.value : "";
+  const caption = cap ? cap.value.trim() : "";
+
+  if (!chId || !runAtLocal || !caption) {
+    alert("لطفاً کانال، تاریخ/ساعت و متن پست را کامل وارد کنید.");
+    return;
+  }
+  const ch = (AppState.channels || []).find(c => c.id === chId);
+  if (!ch) return;
+
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ در حال ثبت..."; }
+  try {
+    const res = await callGasApi("scheduler/add", {
+      channel_id: ch.id,
+      channel_name: ch.name,
+      platform: ch.platform,
+      channel_target: ch.target,
+      caption: caption,
+      run_at: new Date(runAtLocal).toISOString()
+    });
+    if (res && res.ok) {
+      closeModal("schedulePostModal");
+      renderScheduledPostsTable();
+      addLiveLog(`پست جدید برای کانال «${ch.name}» در صف زمان‌بندی ابری ثبت شد.`, "success");
+      alert("✅ پست در صف زمان‌بندی ابری ثبت شد!");
+    } else {
+      alert((res && res.error) || "خطا در ثبت صف زمان‌بندی.");
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "ثبت در صف زمان‌بندی ابری"; }
+  }
+}
+
+async function deleteScheduledPost(scheduleId) {
+  if (!confirm("این پست از صف زمان‌بندی حذف شود؟")) return;
+  await callGasApi("scheduler/delete", { schedule_id: scheduleId });
+  renderScheduledPostsTable();
+}
+
+async function runDueScheduledPostsNow() {
+  const res = await callGasApi("scheduler/run_due", {});
+  renderScheduledPostsTable();
+  if (res && res.ok) {
+    alert(`✅ بررسی صف انجام شد:\nپردازش‌شده: ${res.processed || 0}\nارسال موفق: ${res.sent || 0}\nناموفق: ${res.failed || 0}`);
+  } else {
+    alert("⚠️ برای اجرای زمان‌بند ابری مطمئن شوید نسخه جدید کد GAS منتشر شده باشد.");
+  }
 }
 
 // ==============================================================================
@@ -3076,22 +3287,25 @@ function renderScheduledPostsTable() {
 // ==============================================================================
 function renderLiveLogs() {
   const container = document.getElementById("liveLogsContainer");
-  if (!container) return;
-  container.innerHTML = "";
-
-  AppState.liveLogs.forEach(log => {
-    const div = document.createElement("div");
+  const dashFeed = document.getElementById("dashRecentActivitiesList");
+  const buildHtml = (logs) => logs.map(log => {
     let colorClass = "text-slate-300 border-white/5";
     if (log.type === "success") colorClass = "text-emerald-300 border-emerald-500/20 bg-emerald-500/5";
-    if (log.type === "warning") colorClass = "text-amber-300 border-amber-500/20 bg-amber-500/5";
-
-    div.className = `p-2 rounded-xl border text-[11px] leading-relaxed flex items-start gap-2 ${colorClass}`;
-    div.innerHTML = `
+    if (log.type === "warning" || log.type === "error") colorClass = "text-amber-300 border-amber-500/20 bg-amber-500/5";
+    return `<div class="p-2 rounded-xl border text-[11px] leading-relaxed flex items-start gap-2 ${colorClass}">
       <span class="font-mono text-slate-500 text-[10px] pt-0.5 whitespace-nowrap">${log.time}</span>
       <span>${log.text}</span>
-    `;
-    container.appendChild(div);
-  });
+    </div>`;
+  }).join("");
+
+  if (container) {
+    container.innerHTML = buildHtml(AppState.liveLogs);
+  }
+  if (dashFeed) {
+    dashFeed.innerHTML = AppState.liveLogs.length > 0
+      ? buildHtml(AppState.liveLogs.slice(0, 5))
+      : `<div class="p-2 rounded-lg bg-slate-900/60 border border-white/5">سیستم آماده ثبت و نمایش رویدادهای واقعی است.</div>`;
+  }
 }
 
 function addLiveLog(text, type = "info") {
@@ -3147,13 +3361,15 @@ function renderAnalyticsPerChannel() {
 
   grid.innerHTML = AppState.channels.map(ch => {
     const meta = platformMeta[ch.platform] || { label: ch.platform, color: "text-slate-300", border: "border-white/10", supportsMembers: false };
+    const sentCount = Number(ch.sentPostsCount || 0);
+    let statLabel = meta.supportsMembers ? "تعداد اعضای زنده:" : "کل پست‌های ارسال‌شده موفق:";
     let memberDisplay = "";
     if (!meta.supportsMembers) {
-      memberDisplay = `<span class="text-xs text-rose-300 font-bold">پشتیبانی نمی‌شود (محدودیت API ${meta.label.split(" ")[0]})</span>`;
+      memberDisplay = `<span class="text-2xl font-black text-white persian-nums">${sentCount.toLocaleString("fa-IR")}</span> <span class="text-xs text-slate-400">پست موفق</span>`;
     } else if (typeof ch.membersCount === "number") {
       memberDisplay = `<span class="text-2xl font-black text-white persian-nums">${ch.membersCount.toLocaleString("fa-IR")}</span> <span class="text-xs text-slate-400">عضو واقعی</span>`;
     } else if (ch.platform === "bale") {
-      memberDisplay = `<span class="text-xs text-amber-300 font-bold">دریافت از طریق لینک پنل ابری (GAS)</span>`;
+      memberDisplay = `<span class="text-xs text-amber-300 font-bold">در انتظار استعلام از سرور</span>`;
     } else {
       memberDisplay = `<span class="text-xs text-amber-300">در انتظار استعلام زنده...</span>`;
     }
@@ -3166,11 +3382,11 @@ function renderAnalyticsPerChannel() {
         </div>
         <div class="text-sm font-bold text-white truncate">${ch.name}</div>
         <div class="pt-2 border-t border-white/5 flex items-baseline justify-between">
-          <span class="text-[11px] text-slate-400">تعداد اعضای زنده:</span>
+          <span class="text-[11px] text-slate-400">${statLabel}</span>
           <div>${memberDisplay}</div>
         </div>
         <div class="text-[10px] text-slate-500">
-          ${meta.supportsMembers ? "✅ دریافت مستقیم از API رسمی بدون واسطه" : "ℹ️ این پیام‌رسان آمار اعضا و بازدید را در API ارائه نمی‌دهد"}
+          ${meta.supportsMembers ? "✅ دریافت مستقیم از API رسمی · ارسال‌شده از پنل: " + sentCount.toLocaleString("fa-IR") : "✅ شمارش واقعی ارسال‌های موفق انجام‌شده از پنل و ایجنت"}
         </div>
       </div>
     `;
@@ -3422,6 +3638,7 @@ async function syncChannelsFromGasBackend() {
           forbiddenWords: sc.forbiddenWords || "",
           allowImageToday: sc.allowImageToday !== false,
           isAutopilot: !!sc.isAutopilot,
+          sentPostsCount: Number(sc.sentPostsCount || 0),
           status: sc.status || "active",
           membersCount: (existingMap.get(sc.channelId) && existingMap.get(sc.channelId).membersCount) || null
         };
@@ -3430,6 +3647,7 @@ async function syncChannelsFromGasBackend() {
           changed = true;
         } else {
           const cur = existingMap.get(sc.channelId);
+          cur.sentPostsCount = Math.max(Number(cur.sentPostsCount || 0), Number(sc.sentPostsCount || 0));
           if (cur.token) { cur.token = ""; cur.isBackendManaged = true; changed = true; }
         }
       });
@@ -3728,4 +3946,122 @@ async function callGasApi(action, data = {}) {
     console.error("GAS API Error:", err);
     return null;
   }
+}
+
+// ==============================================================================
+// ۸. تغییر تم تاریک/روشن با انیمیشن، پیش‌نمایش زنده پست و کتابخانه قالب‌ها
+// ==============================================================================
+function syncThemeIcon() {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const icon = document.getElementById("themeToggleIcon");
+  const btn = document.getElementById("btnThemeToggle");
+  if (icon) {
+    icon.setAttribute("data-lucide", cur === "light" ? "moon" : "sun");
+    if (window.lucide) lucide.createIcons();
+  }
+  if (btn) {
+    btn.classList.remove("theme-toggle-animate");
+    void btn.offsetWidth;
+    btn.classList.add("theme-toggle-animate");
+  }
+}
+
+function togglePanelTheme(event) {
+  const cur = document.documentElement.getAttribute("data-theme") || "dark";
+  const next = (cur === "light") ? "dark" : "light";
+  const apply = () => {
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("AVEXRAD_THEME", next);
+    syncThemeIcon();
+  };
+  if (document.startViewTransition) {
+    document.startViewTransition(() => apply());
+  } else {
+    apply();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const saved = localStorage.getItem("AVEXRAD_THEME") || "dark";
+  document.documentElement.setAttribute("data-theme", saved);
+  syncThemeIcon();
+});
+
+function updatePublisherLivePreview() {
+  const bubble = document.getElementById("pubLivePreviewBubble");
+  const label = document.getElementById("pubPreviewChannelLabel");
+  const capEl = document.getElementById("pubCaptionInput");
+  if (!bubble) return;
+
+  const caption = capEl ? capEl.value : "";
+  const selectedIds = Array.from(document.querySelectorAll(".pub-channel-checkbox:checked")).map(el => el.value);
+  const sampleCh = (AppState.channels || []).find(c => selectedIds.includes(c.id)) || (AppState.channels || [])[0];
+  if (label) {
+    label.textContent = sampleCh ? `پیش‌نمایش: ${sampleCh.name}` : "بر اساس اولین کانال";
+  }
+
+  if (!caption.trim() && !(sampleCh && sampleCh.signature)) {
+    bubble.textContent = "متن پست خود را بنویسید تا پیش‌نمایش واقعی همراه با امضای کانال اینجا نمایش داده شود...";
+    return;
+  }
+  const nl2 = "\n\n";
+  const sig = (sampleCh && sampleCh.signature) || "";
+  bubble.textContent = caption + (sig ? (caption.trim() ? nl2 : "") + sig : "");
+}
+
+function getDraftTemplatesKey() {
+  const uname = (AppState.user && AppState.user.username) ? AppState.user.username.toLowerCase() : "guest";
+  return `AVEXRAD_DRAFT_TEMPLATES_${uname}`;
+}
+
+function getSavedDraftTemplates() {
+  try { return JSON.parse(localStorage.getItem(getDraftTemplatesKey()) || "[]"); } catch (e) { return []; }
+}
+
+function renderSavedDraftTemplates() {
+  const bar = document.getElementById("pubSavedTemplatesBar");
+  const countEl = document.getElementById("savedTemplatesCount");
+  if (!bar) return;
+  const list = getSavedDraftTemplates();
+  if (countEl) countEl.textContent = `${list.length.toLocaleString("fa-IR")} قالب`;
+  if (list.length === 0) {
+    bar.innerHTML = `<span class="text-[10px] text-slate-500">هنوز قالبی ذخیره نشده است؛ متن خود را بنویسید و دکمه «ذخیره به‌عنوان قالب آماده» را بزنید.</span>`;
+    return;
+  }
+  bar.innerHTML = list.map(t => `
+    <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10 text-slate-200">
+      <button type="button" onclick="applySavedDraftTemplate('${t.id}')" class="hover:text-sky-300 font-semibold cursor-pointer">${t.title}</button>
+      <button type="button" onclick="deleteSavedDraftTemplate('${t.id}')" class="text-rose-400 hover:text-rose-300 font-bold cursor-pointer" title="حذف قالب">×</button>
+    </div>
+  `).join("");
+}
+
+function saveCurrentDraftTemplate() {
+  const capEl = document.getElementById("pubCaptionInput");
+  const text = capEl ? capEl.value.trim() : "";
+  if (!text) {
+    alert("ابتدا متن پست را وارد کنید تا به‌عنوان قالب ذخیره شود.");
+    return;
+  }
+  const title = prompt("یک نام کوتاه برای این قالب وارد کنید (مثلاً: اطلاعیه روزانه):");
+  if (!title || !title.trim()) return;
+  const list = getSavedDraftTemplates();
+  list.unshift({ id: "tpl_" + Date.now(), title: title.trim(), text: text });
+  localStorage.setItem(getDraftTemplatesKey(), JSON.stringify(list.slice(0, 20)));
+  renderSavedDraftTemplates();
+}
+
+function applySavedDraftTemplate(id) {
+  const t = getSavedDraftTemplates().find(x => x.id === id);
+  const capEl = document.getElementById("pubCaptionInput");
+  if (t && capEl) {
+    capEl.value = t.text;
+    updatePublisherLivePreview();
+  }
+}
+
+function deleteSavedDraftTemplate(id) {
+  const list = getSavedDraftTemplates().filter(x => x.id !== id);
+  localStorage.setItem(getDraftTemplatesKey(), JSON.stringify(list));
+  renderSavedDraftTemplates();
 }
